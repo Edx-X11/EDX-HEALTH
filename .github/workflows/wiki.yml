@@ -1,0 +1,36 @@
+name: Publish wiki
+
+# Copies wiki/*.md to the repository's GitHub wiki whenever they change on main.
+# The wiki must exist first: open the Wiki tab once and save any page.
+on:
+  push:
+    branches: [main]
+    paths: ['wiki/**', '.github/workflows/wiki.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Push pages to the wiki
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! git clone "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git" wiki-repo 2>/dev/null; then
+            echo "::warning::The wiki doesn't exist yet. Open the repository's Wiki tab, press 'Create the first page' and save it, then run this workflow again."
+            echo "### The wiki isn't set up yet" >> "$GITHUB_STEP_SUMMARY"
+            echo "Open the Wiki tab, create the first page (any text), save it, then re-run this workflow." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          cp wiki/*.md wiki-repo/
+          cd wiki-repo
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && echo "Wiki already up to date." && exit 0
+          git commit -m "Update wiki from ${GITHUB_SHA::7}"
+          git push

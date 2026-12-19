@@ -1,0 +1,70 @@
+#!/bin/sh
+# EDX-HEALTH launcher (Linux, macOS, Android Termux).
+#   edx-health              the desktop window (needs RBIScript); without RBIScript, the hub
+#   edx-health serve        the phone app and watch webhooks on port 8420 (needs only Python 3)
+#   edx-health url          the address to open on your phone
+#   edx-health services     install | remove | status: run the hub, inbox and reminders in the background
+#   edx-health update       get the newest release
+#   edx-health help         everything else (status, log, cycle, med, import, export, backup...)
+set -eu
+
+# find the folder this launcher lives in, following a link from ~/.local/bin
+self="$0"
+while [ -L "$self" ]; do
+  dir="$(cd "$(dirname "$self")" && pwd)"
+  self="$(readlink "$self")"
+  case "$self" in /*) ;; *) self="$dir/$self" ;; esac
+done
+APP="${EDX_HEALTH_DIR:-$(cd "$(dirname "$self")/.." && pwd)}"
+
+if [ ! -f "$APP/server/edx_health_server.py" ]; then
+  echo "EDX-HEALTH's files aren't in $APP. Install again: https://github.com/Edx-X11/EDX-HEALTH#install" >&2
+  exit 1
+fi
+
+PYTHON="$(command -v python3 || command -v python || true)"
+have_rbis() { command -v rbis >/dev/null 2>&1; }
+need_python() { [ -n "$PYTHON" ] || { echo "This needs Python 3, which wasn't found on PATH." >&2; exit 1; }; }
+need_rbis() {
+  have_rbis && return 0
+  echo "'edx-health ${1:-}' needs RBIScript (and Java 21): https://script.etworks.xyz/" >&2
+  echo "Without it you still have the phone app and webhooks: edx-health serve" >&2
+  exit 1
+}
+
+cmd="${1:-}"
+case "$cmd" in
+  serve)
+    shift; need_python
+    exec "$PYTHON" "$APP/server/edx_health_server.py" "$@" ;;
+  url)
+    need_python
+    exec "$PYTHON" "$APP/server/edx_health_server.py" --url ;;
+  widget)
+    need_python
+    exec "$PYTHON" "$APP/server/edx_health_server.py" --widget ;;
+  services)
+    need_rbis services
+    case "${2:-status}" in
+      install) exec rbis service install "$APP/src/daemon.rbis" ;;
+      remove)  exec rbis service remove "$APP/src/daemon.rbis" ;;
+      status)  exec rbis service list ;;
+      *) echo "usage: edx-health services install | remove | status" >&2; exit 2 ;;
+    esac ;;
+  update)
+    # run a copy: the installer replaces this folder, itself included
+    tmp="$(mktemp)"
+    cp "$APP/installers/install.sh" "$tmp"
+    EDX_HEALTH_DIR="$APP" exec sh "$tmp" ;;
+  "")
+    if have_rbis; then exec rbis "$APP/src/main.rbis"; fi
+    need_python
+    echo "RBIScript isn't installed, so there's no desktop window: starting the hub instead."
+    exec "$PYTHON" "$APP/server/edx_health_server.py" ;;
+  version|--version)
+    if have_rbis; then exec rbis "$APP/src/main.rbis" version; fi
+    echo "EDX-HEALTH $(cat "$APP/VERSION" 2>/dev/null || echo dev) (hub only: RBIScript isn't installed)" ;;
+  *)
+    need_rbis "$cmd"
+    exec rbis "$APP/src/main.rbis" "$@" ;;
+esac

@@ -1,0 +1,280 @@
+// Wearable and phone imports for EDX-HEALTH: Apple Health export.xml, CSV exports and JSON drops, plus the
+// ~/RBIHealth/inbox folder that takes them all. Imports become one journal event per day and kind, with ids made
+// from the source, the day and the kind, so importing the same file twice adds nothing.
+
+import "./journal.rbis" as journal
+
+const DAY_MS = 86400000
+
+// name="value" pairs of an XML tag, whatever order they come in
+let xml_attribute = peg { name: capture(letters), "=\"", value: capture(until("\"")), "\"" }
+
+fn attributes(String line) {
+    var found = {}
+    for a in xml_attribute.find_all(line) { found[a.name] = a.value }
+    return found
+}
+
+// Apple Health record types this importer understands: the journal key, and how a day's readings combine.
+const APPLE_TYPES = {
+    HKQuantityTypeIdentifierStepCount: {key: "steps", how: "sum"},
+    HKQuantityTypeIdentifierActiveEnergyBurned: {key: "calories", how: "sum"},
+    HKQuantityTypeIdentifierAppleExerciseTime: {key: "exercise", how: "sum"},
+    HKQuantityTypeIdentifierDietaryWater: {key: "water", how: "sum"},
+    HKQuantityTypeIdentifierHeartRate: {key: "heart_rate", how: "last"},
+    HKQuantityTypeIdentifierHeartRateVariabilitySDNN: {key: "hrv", how: "last"},
+    HKQuantityTypeIdentifierBodyMass: {key: "weight", how: "last"},
+    HKQuantityTypeIdentifierOxygenSaturation: {key: "spo2", how: "last"},
+    HKQuantityTypeIdentifierBodyTemperature: {key: "temp", how: "last"}
+}
+
+// A reading in the journal's unit (kcal, ml, kg, %, °C), or null when the unit isn't one we can convert.
+fn in_journal_unit(String key, Float value, String unit) {
+    let u = unit.lower()
+    if key == "calories" { return u == "kj" ? value / 4.184 : value }
+    if key == "water" {
+        if u == "l" { return value * 1000.0 }
+        if u == "fl_oz_us" { return value * 29.5735 }
+        return value
+    }
+    if key == "weight" {
+        if u == "lb" { return value * 0.45359237 }
+        if u == "g" { return value / 1000.0 }
+        if u == "st" { return value * 6.35029318 }
+        return value
+    }
+    if key == "spo2" { return value <= 1.0 ? value * 100.0 : value }
+    if key == "temp" { return u == "degf" ? (value - 32.0) * 5.0 / 9.0 : value }
+    if key == "exercise" { return u == "hr" ? value * 60.0 : value }
+    return value
+}
+
+// Collects readings by day: sums are kept per source (a phone and a watch both count the same steps, so the
+// day's figure is the biggest single source, not the total of all of them); "last" keeps the newest reading.
+fn new_tally() => {sums: {}, lasts: {}}
+
+fn tally_add(tally, String day, String key, String how, Float value, String source, String stamp) {
+    if how == "sum" {
+        let slot = "{day}|{key}"
+        if !tally.sums.has(slot) { tally.sums[slot] = {} }
+        let by_source = tally.sums[slot]
+        by_source[source] = by_source.get(source, 0.0) + value
+    } else {
+        let slot = "{day}|{key}"
+        let had = tally.lasts.get(slot)
+        if had == null or stamp >= had.stamp { tally.lasts[slot] = {value: value, stamp: stamp} }
+    }
+}
+
+// Turns a tally into journal events and writes the ones this journal folder hasn't seen. Returns how many.
+fn tally_write(tally, String source, String today = "") -> Int {
+    let skip_day = today == "" ? time.today() : today     // today isn't over, so its totals would be wrong tomorrow
+    var seen = {}
+    for ev in journal.read_all() { seen[ev.id] = true }
+    let device = journal.clean_name(source)
+    var written = 0
+    var rows = []
+    for slot, by_source in tally.sums { rows.push([slot, by_source.values().max()]) }
+    for slot, last in tally.lasts { rows.push([slot, last.value]) }
+    for row in rows.sort_by(r => r[0]) {
+        let parts = row[0].split("|")
+        let day = parts[0]
+        let key = parts[1]
+        if day == skip_day and journal.ADDITIVE.has(key) { continue }
+        let value = round(row[1] * 10.0) / 10.0
+        if journal.problem("metric", key, value) != null { continue }
+        let id = "import_{device}_{day}_{key}"
+        if seen.has(id) { continue }
+        journal.append_event({
+            id: id, t: journal.day_number(day) * DAY_MS + DAY_MS / 2, day: day, device: device, kind: "metric",
+            key: key, val: journal.whole(value), unit: journal.UNITS.get(key, ""), note: "import"
+        })
+        written += 1
+    }
+    return written
+}
+
+// ---- Apple Health export.xml ---------------------------------------------------------------------------------
+
+fn tally_apple_line(tally, String line) -> Bool {
+    let text = line.trim()
+    if !text.starts_with("<Record ") { return false }
+    let a = attributes(text)
+    let start = a.get("startDate", "")
+    if start.len() < 10 or !journal.is_day(start[0:10]) { return false }
+    let source = a.get("sourceName", "Apple Health")
+    if a.get("type") == "HKCategoryTypeIdentifierAppleStandHour" {
+        if a.get("value", "").ends_with("Stood") { tally_add(tally, start[0:10], "stand", "sum", 1.0, source, start) }
+        return true
+    }
+    let kind = APPLE_TYPES.get(a.get("type", ""))
+    if kind == null { return false }
+    let raw = a.get("value", "").to_float() or { return false }
+    let value = in_journal_unit(kind.key, raw, a.get("unit", ""))
+    tally_add(tally, start[0:10], kind.key, kind.how, value, source, start)
+    return true
+}
+
+// Imports Apple Health's export.xml (Health app → profile picture → Export All Health Data, unzipped).
+// Reads a line at a time, so big exports don't have to fit in memory.
+fn import_apple_xml(file, String today = "") -> Int {
+    let tally = new_tally()
+    using (handle = fs.open(path(file), "r")) {
+        loop {
+            let line = handle.read_line()
+            break if line == null
+            tally_apple_line(tally, line)
+        }
+    }
+    return tally_write(tally, "Apple_Health", today)
+}
+
+// ---- CSV -----------------------------------------------------------------------------------------------------
+
+const CSV_COLUMNS = {
+    steps: "steps", step_count: "steps", calories: "calories", active_calories: "calories", kcal: "calories",
+    heart_rate: "heart_rate", hr: "heart_rate", bpm: "heart_rate", resting_heart_rate: "heart_rate",
+    weight: "weight", weight_kg: "weight", spo2: "spo2", sleep: "sleep", sleep_hours: "sleep", sleep_hr: "sleep",
+    water: "water", water_ml: "water", exercise: "exercise", exercise_min: "exercise", hrv: "hrv"
+}
+const CSV_DAY_COLUMNS = ["date", "day", "timestamp", "time", "datetime", "start", "start_time"]
+
+fn csv_cells(String line) => line.split(",").map(c => c.trim().regex_replace('^"|"$', ""))
+
+// The day a CSV cell names: "2026-12-01", "2026-12-01T08:30:00", "2026-12-01 08:30" or Unix seconds.
+fn csv_day(String cell) {
+    if cell.len() >= 10 and journal.is_day(cell[0:10]) { return cell[0:10] }
+    if cell.is_number() {
+        var secs = cell.to_float()
+        if secs > 100000000000.0 { secs = secs / 1000.0 }      // milliseconds
+        return day_from_number(int(secs / 86400.0))
+    }
+    return null
+}
+
+// The reverse of journal.day_number: days since 1970-01-01 back to "YYYY-MM-DD".
+fn day_from_number(Int days) -> String {
+    let z = days + 719468
+    let era = (z >= 0 ? z : z - 146096) / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = mp < 10 ? mp + 3 : mp - 9
+    let y = yoe + era * 400 + (m <= 2 ? 1 : 0)
+    return "{y}-{str(m).pad_left(2, "0")}-{str(d).pad_left(2, "0")}"
+}
+
+// Imports a CSV with a header row: one column for the day or time (date, day, timestamp...) and any of steps,
+// calories, heart_rate (hr, bpm), weight, spo2, sleep, water, exercise, hrv. Rows of one day are combined.
+fn import_csv(file, String source = "CSV", String today = "") -> Int {
+    let lines = path(file).read_lines()
+    if lines.len() < 2 { return 0 }
+    let header = csv_cells(lines[0]).map(h => h.lower().replace(" ", "_"))
+    let day_col = header.find_index(h => CSV_DAY_COLUMNS.contains(h))
+    if day_col == null or day_col < 0 { return 0 }
+    let tally = new_tally()
+    for i in 1..<lines.len() {
+        let cells = csv_cells(lines[i])
+        if cells.len() <= day_col { continue }
+        let day = csv_day(cells[day_col])
+        if day == null { continue }
+        for col, name in header {
+            let key = CSV_COLUMNS.get(name)
+            if key == null or col >= cells.len() { continue }
+            let value = cells[col].to_float() or { continue }
+            if value <= 0.0 { continue }
+            let how = journal.ADDITIVE.has(key) ? "sum" : "last"
+            tally_add(tally, day, key, how, value, source, "{cells[day_col]}#{str(i).pad_left(9, "0")}")
+        }
+    }
+    return tally_write(tally, source, today)
+}
+
+// ---- JSON: the same shape the hub's /api/watch takes ---------------------------------------------------------
+
+const PAYLOAD_KEYS = {
+    steps: "steps", calories: "calories", exercise: "exercise", stand: "stand", water: "water", bpm: "heart_rate",
+    heart_rate: "heart_rate", spo2: "spo2", sleep_hr: "sleep", sleep: "sleep", weight: "weight", hrv: "hrv",
+    temp: "temp", bp_sys: "bp_sys", bp_dia: "bp_dia"
+}
+
+// Records a watch payload such as {"source": "Garmin", "steps": 8200, "bpm": 64}. Step, calorie and other running
+// totals are the day's total so far: only the part this source hasn't already reported today is added, so a
+// watch can send the same total as often as it likes. "mode": "add" treats them as amounts to add instead.
+fn ingest_payload(data, String default_source = "Watch") -> Int {
+    if type_of(data) != "Table" { return 0 }
+    let source = journal.clean_name(str(data.get("source", default_source)))
+    let day = journal.is_day(data.get("day")) ? data.day : time.today()
+    let adding = data.get("mode", "total") == "add"
+    var already = {}
+    if !adding {
+        for ev in journal.read_all() {
+            if ev.kind == "metric" and ev.day == day and ev.device == source and journal.ADDITIVE.has(ev.key) {
+                already[ev.key] = already.get(ev.key, 0) + ev.val
+            }
+        }
+    }
+    var count = 0
+    for name, key in PAYLOAD_KEYS {
+        let raw = data.get(name)
+        if !["Int", "Float"].contains(type_of(raw)) { continue }
+        var value = raw
+        if journal.ADDITIVE.has(key) and !adding { value = raw - already.get(key, 0) }
+        if key == "spo2" and value <= 1.0 { value = value * 100.0 }
+        if journal.problem("metric", key, value) != null { continue }
+        journal.record("metric", key, journal.whole(value), "", "", source, day)
+        count += 1
+    }
+    return count
+}
+
+fn import_json(file, String default_source = "Inbox") -> Int {
+    let data = json.read(path(file)) or { return 0 }
+    if type_of(data) == "List" {
+        var n = 0
+        for item in data { n += ingest_payload(item, default_source) }
+        return n
+    }
+    return ingest_payload(data, default_source)
+}
+
+// ---- the inbox -----------------------------------------------------------------------------------------------
+
+// Gadgetbridge exports an SQLite database, which Python reads (tools/gadgetbridge_import.py).
+// Returns how many events were added, or -1 when Python or the tool isn't here.
+fn import_gadgetbridge(file) -> Int {
+    let tool = sys.script().parent.parent / "tools" / "gadgetbridge_import.py"
+    let python = ["python3", "python", "py"].find(name => env.which(name) != null)
+    if python == null or !tool.exists() { return -1 }
+    let result = sh.run("{python} {str(tool)} {str(path(file))}", check: false, capture: true)
+    if !result.ok { return -1 }
+    return result.out.trim().to_int() or { -1 }
+}
+
+// Imports one file by its extension. Returns how many events were added, or -1 for a kind of file it can't read.
+fn import_file(file, String today = "") -> Int {
+    let f = path(file)
+    let name = f.name.lower()
+    if name == "gadgetbridge" or name.ends_with(".db") or name.ends_with(".sqlite") { return import_gadgetbridge(f) }
+    if name.ends_with(".xml") { return import_apple_xml(f, today) }
+    if name.ends_with(".csv") { return import_csv(f, journal.clean_name(f.stem), today) }
+    if name.ends_with(".json") { return import_json(f) }
+    return -1
+}
+
+// Imports everything waiting in ~/RBIHealth/inbox and moves each file to ~/RBIHealth/processed.
+// Files it can't read stay where they are. Returns [{name, added}] for the files it took.
+fn process_inbox(String today = "") {
+    journal.init_dirs()
+    var done = []
+    for f in journal.inbox_dir().list().sort_by(x => x.name) {
+        if f.is_dir() or f.name.starts_with(".") or f.name.ends_with(".tmp") or f.name.ends_with(".part") { continue }
+        let added = import_file(f, today) or { -1 }
+        if added < 0 { continue }
+        f.move_to(journal.processed_dir() / "{time.ms()}_{f.name}")
+        done.push({name: f.name, added: added})
+    }
+    return done
+}

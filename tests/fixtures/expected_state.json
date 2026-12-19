@@ -1,0 +1,185 @@
+{
+  "version": 1,
+  "today": "2026-03-15",
+  "totals": {
+    "steps": 4500,
+    "move_kcal": 180,
+    "exercise_min": 25,
+    "stand_hrs": 6,
+    "water_ml": 500,
+    "caffeine_mg": 80,
+    "protein_g": 25,
+    "calories_in": 412.5
+  },
+  "goals": {
+    "steps": 8000,
+    "move_kcal": 600,
+    "exercise_min": 30,
+    "stand_hrs": 12,
+    "water_ml": 2500,
+    "cycle_len": 28
+  },
+  "latest": {
+    "weight": {
+      "val": 61.5,
+      "unit": "kg",
+      "day": "2026-03-14",
+      "t": 1773489600000,
+      "device": "desk"
+    },
+    "sleep": {
+      "val": 7.5,
+      "unit": "hr",
+      "day": "2026-03-15",
+      "t": 1773558000000,
+      "device": "phone"
+    },
+    "heart_rate": {
+      "val": 66,
+      "unit": "bpm",
+      "day": "2026-03-15",
+      "t": 1773576480000,
+      "device": "Garmin"
+    },
+    "spo2": {
+      "val": 98,
+      "unit": "%",
+      "day": "2026-03-15",
+      "t": 1773579600000,
+      "device": "phone"
+    },
+    "bp_sys": {
+      "val": 118,
+      "unit": "mmHg",
+      "day": "2026-03-15",
+      "t": 1773579660000,
+      "device": "phone"
+    },
+    "bp_dia": {
+      "val": 76,
+      "unit": "mmHg",
+      "day": "2026-03-15",
+      "t": 1773579720000,
+      "device": "phone"
+    },
+    "mood": {
+      "val": 4,
+      "unit": "/5",
+      "day": "2026-03-15",
+      "t": 1773590400000,
+      "device": "desk"
+    }
+  },
+  "hr_history": [
+    61,
+    64,
+    70,
+    88,
+    120,
+    95,
+    72,
+    66
+  ],
+  "medications": [
+    {
+      "name": "Magnesium",
+      "dosage": "400 mg",
+      "schedule": "21:30",
+      "stock": 30,
+      "taken_today": false
+    },
+    {
+      "name": "Vitamin D3",
+      "dosage": "2000 IU",
+      "schedule": "09:00",
+      "stock": 3,
+      "taken_today": true
+    }
+  ],
+  "cycle": {
+    "entries": [
+      {
+        "day": "2026-01-05",
+        "flow": "Medium",
+        "symptoms": "Cramps",
+        "mood": "Steady"
+      },
+      {
+        "day": "2026-01-06",
+        "flow": "Medium",
+        "symptoms": "Cramps",
+        "mood": "Steady"
+      },
+      {
+        "day": "2026-01-07",
+        "flow": "Medium",
+        "symptoms": "Cramps",
+        "mood": "Steady"
+      },
+      {
+        "day": "2026-01-08",
+        "flow": "Medium",
+        "symptoms": "Cramps",
+        "mood": "Steady"
+      },
+      {
+        "day": "2026-01-20",
+        "flow": "Spotting",
+        "symptoms": "",
+        "mood": ""
+      },
+      {
+        "day": "2026-02-03",
+        "flow": "Heavy",
+        "symptoms": "",
+        "mood": ""
+      },
+      {
+        "day": "2026-02-04",
+        "flow": "Medium",
+        "symptoms": "",
+        "mood": ""
+      },
+      {
+        "day": "2026-02-05",
+        "flow": "Light",
+        "symptoms": "",
+        "mood": ""
+      },
+      {
+        "day": "2026-03-04",
+        "flow": "Heavy",
+        "symptoms": "Headache",
+        "mood": "Fatigued"
+      },
+      {
+        "day": "2026-03-05",
+        "flow": "Medium",
+        "symptoms": "",
+        "mood": ""
+      }
+    ],
+    "starts": [
+      "2026-01-05",
+      "2026-02-03",
+      "2026-03-04"
+    ],
+    "cycle_len": 29,
+    "cycle_day": 12,
+    "phase": "Ovulatory",
+    "next_period_in": 18
+  },
+  "medical_id": {
+    "name": "",
+    "blood_type": "O+",
+    "allergies": "",
+    "conditions": "",
+    "emergency_contact": "Sam 07000 000000"
+  },
+  "events": 53,
+  "devices": [
+    "Garmin",
+    "desk",
+    "phone"
+  ]
+}

@@ -1,0 +1,79 @@
+#!/usr/bin/env rbis
+// EDX-HEALTH background services. Install them with:  rbis service install src/daemon.rbis
+// That gives a systemd user unit on Linux, a Task Scheduler task on Windows and a LaunchAgent on macOS for each.
+//
+//   EdxHealthHub        the phone app and watch webhooks on port 8420 (server/edx_health_server.py)
+//   EdxHealthInbox      imports files dropped into ~/RBIHealth/inbox, every two minutes
+//   EdxHealthReminders  medication reminders and low-supply warnings, every half hour
+
+import "./journal.rbis" as journal
+import "./cycle.rbis" as cycle
+import "./wearables.rbis" as wearables
+
+let APP_DIR = sys.script().parent.parent
+@persist var reminded: Map<String, String> = {}      // "<day>|<what>" for each reminder already shown today
+
+fn python_command() {
+    for name in ["python3", "python", "py"] {
+        if env.which(name) != null { return name }
+    }
+    return null
+}
+
+// A desktop notification where the system has a simple way to show one; always printed, so it's in the service log.
+fn notify(String title, String text) {
+    print("{title}: {text}")
+    if sys.is_linux and env.which("notify-send") != null {
+        sh.run("notify-send -a EDX-HEALTH {title} {text}", check: false)
+    } else if sys.is_mac {
+        let script = "display notification \"{text.replace("\"", "'")}\" with title \"{title.replace("\"", "'")}\""
+        sh.run("osascript -e {script}", check: false)
+    } else if env.which("termux-notification") != null {
+        sh.run("termux-notification --title {title} --content {text}", check: false)
+    }
+}
+
+// True the first time it's asked about `what` on `day`.
+fn first_time(String day, String what) -> Bool {
+    for key in reminded.keys() {
+        if !key.starts_with(day) { reminded.remove(key) }     // yesterday's can go
+    }
+    if reminded.has("{day}|{what}") { return false }
+    reminded["{day}|{what}"] = "shown"
+    return true
+}
+
+// Medications whose time of day ("09:00") has passed and that haven't been taken today.
+fn overdue(state, String clock) => state.medications.filter(m =>
+    !m.taken_today and regex('^\d{2}:\d{2}$').matches(m.schedule) and m.schedule <= clock)
+
+fn remind(state, String clock) -> Int {
+    var shown = 0
+    for m in overdue(state, clock) {
+        if first_time(state.today, "due {m.name}") {
+            notify("Time for {m.name}", "{m.dosage}, due at {m.schedule}")
+            shown += 1
+        }
+    }
+    let low = journal.low_stock(state)
+    if low.len() > 0 and first_time(state.today, "low stock") {
+        notify("Running low", low.map(m => "{m.name} ({m.stock} left)").join(", "))
+        shown += 1
+    }
+    return shown
+}
+
+service EdxHealthHub(description: "EDX-HEALTH phone app and watch webhooks (port 8420)", restart: :always) {
+    let python = python_command()
+    if python == null { throw Error("EDX-HEALTH's hub needs Python 3 (python3 wasn't found on PATH).") }
+    let server = APP_DIR / "server" / "edx_health_server.py"
+    $ {python} {str(server)}
+}
+
+service EdxHealthInbox(description: "EDX-HEALTH inbox import", start: every(2.min)) {
+    for f in wearables.process_inbox() { print("imported {f.name}: {f.added} new") }
+}
+
+service EdxHealthReminders(description: "EDX-HEALTH medication reminders", start: every(30.min)) {
+    remind(cycle.load(), time.format("HH:mm"))
+}

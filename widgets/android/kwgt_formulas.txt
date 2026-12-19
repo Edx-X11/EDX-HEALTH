@@ -1,0 +1,47 @@
+EDX-HEALTH on an Android home screen with KWGT (Kustom Widget Maker)
+====================================================================
+
+KWGT can read JSON from a web address with its wg() function. Point it at the hub's widget summary, using the
+address "edx-health url" prints on your computer (it includes the token). The phone must be able to reach the hub:
+the same Wi-Fi, or Tailscale on both.
+
+In KWGT: add a Text item, open its formula editor and paste a formula. Replace HUB with your address, for example
+http://100.64.0.1:8420 and TOKEN with your token.
+
+1. A global to keep the address in one place
+   Globals -> + -> Text, name it "hub", value:
+       http://HUB/api/widget?token=TOKEN
+
+2. Formulas
+
+   Steps today                $wg(gv(hub), json, .steps)$
+   Steps goal                 $wg(gv(hub), json, .steps_goal)$
+   Steps, as a percentage     $wg(gv(hub), json, .steps_pct)$
+   Active energy              $wg(gv(hub), json, .move_kcal)$ kcal
+   Water                      $wg(gv(hub), json, .water_ml)$ / $wg(gv(hub), json, .water_goal)$ ml
+   Heart rate                 $wg(gv(hub), json, .bpm)$ bpm
+   Cycle                      $wg(gv(hub), json, .cycle)$
+   Cycle day                  $wg(gv(hub), json, .cycle_day)$
+   Medications due (count)    $wg(gv(hub), json, .meds_due_count)$
+   One line with everything   $wg(gv(hub), json, .text)$
+
+3. A progress bar for steps
+   Add a Progress item -> Progress: Custom -> Level formula:
+       $wg(gv(hub), json, .steps_pct)$
+   Min 0, Max 100. E_DX Rose colours: foreground #E7A3AD, background #331A26, widget background #160C12,
+   headings #F0A359, text #F3C1C9.
+
+4. How often it refreshes
+   KWGT fetches web content on its own schedule (Settings -> Network -> update period). 15 minutes is plenty.
+
+Quick-log buttons with Termux:Widget
+------------------------------------
+The scripts in termux-shortcuts/ log to the hub with one tap from the home screen.
+
+   pkg install curl
+   mkdir -p ~/.shortcuts
+   cp termux-shortcuts/*.sh ~/.shortcuts/
+   chmod +x ~/.shortcuts/*.sh
+   nano ~/.shortcuts/edx-log.sh        # set HUB and TOKEN at the top
+
+Then add the Termux:Widget widget to the home screen: each script shows as a button.

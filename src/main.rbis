@@ -1,0 +1,413 @@
+#!/usr/bin/env rbis
+// EDX-HEALTH: the desktop app and command line.
+//   rbis src/main.rbis            open the desktop window
+//   rbis src/main.rbis status     today's numbers in the terminal
+//   rbis src/main.rbis help       every command
+// The phone app and watch webhooks are served by server/edx_health_server.py; both read and write the same
+// journals in ~/RBIHealth/sync, so anything logged in one shows up in the other.
+
+import rbi.rose
+import "./journal.rbis" as journal
+import "./cycle.rbis" as cycle
+import "./wearables.rbis" as wearables
+import "./quill_export.rbis" as quill
+
+const HUB_PORT = 8420
+let APP_DIR = sys.script().parent.parent
+
+fn app_version() -> String => ((APP_DIR / "VERSION").read() or { "dev" }).trim()
+
+var state = cycle.load()
+var notice = ""
+
+fn reload() { state = cycle.load() }
+
+// Records an event, reloads the state and says what happened (or what was wrong with it).
+fn log(String kind, String key, val = 0, String unit = "", String note = "", String day = "") -> Bool {
+    journal.record(kind, key, val, unit, note, "", day) or {
+        notice = error.message
+        return false
+    }
+    reload()
+    return true
+}
+
+fn hub_url() => "http://{net.local_ip() ?? "localhost"}:{HUB_PORT}"
+
+fn open_in_browser(String url) {
+    let opener = sys.is_windows ? "cmd /c start \"\"" : (sys.is_mac ? "open" : "xdg-open")
+    spawn { sh.run("{opener} {url}", check: false) }
+}
+
+fn bar(current, goal, Int width = 20) -> String {
+    let filled = journal.percent(current, goal) * width / 100
+    return rose.pink("█".repeat(filled)) + rose.dim("░".repeat(width - filled))
+}
+
+fn reading_text(String key) -> String {
+    let r = state.latest.get(key)
+    return r == null ? "no reading yet" : "{r.val} {r.unit}  ({r.day}, {r.device})"
+}
+
+// ---- the terminal ----------------------------------------------------------------------------------------------
+
+fn print_status() {
+    let t = state.totals
+    let g = state.goals
+    print(rose.gold("EDX-HEALTH") + rose.dim("  {state.today}  ·  {state.events} events from {state.devices.len()} device(s)"))
+    print("  Steps     {bar(t.steps, g.steps)}  {t.steps} / {g.steps}")
+    print("  Move      {bar(t.move_kcal, g.move_kcal)}  {t.move_kcal} / {g.move_kcal} kcal")
+    print("  Exercise  {bar(t.exercise_min, g.exercise_min)}  {t.exercise_min} / {g.exercise_min} min")
+    print("  Stand     {bar(t.stand_hrs, g.stand_hrs)}  {t.stand_hrs} / {g.stand_hrs} hr")
+    print("  Water     {bar(t.water_ml, g.water_ml)}  {t.water_ml} / {g.water_ml} ml")
+    print("  Caffeine {t.caffeine_mg} mg  ·  protein {t.protein_g} g  ·  food {t.calories_in} kcal")
+    print(rose.gold("Vitals"))
+    print("  Heart rate  {reading_text("heart_rate")}")
+    print("  Oxygen      {reading_text("spo2")}")
+    print("  Weight      {reading_text("weight")}")
+    print("  Sleep       {reading_text("sleep")}")
+    print(rose.gold("Cycle"))
+    print("  {cycle.describe(state)}")
+    print(rose.gold("Medications"))
+    if state.medications.len() == 0 { print(rose.dim("  none added: edx-health med add NAME DOSE TIME")) }
+    for m in state.medications {
+        let mark = m.taken_today ? rose.green("✓ taken") : rose.pink("○ due {m.schedule}")
+        let left = m.stock <= 3 ? rose.red("{m.stock} left") : rose.dim("{m.stock} left")
+        print("  {m.name} ({m.dosage})  {mark}  {left}")
+    }
+}
+
+fn print_help() {
+    print("""EDX-HEALTH {app_version()}
+
+usage: edx-health [COMMAND]
+
+  (nothing)                      open the desktop window
+  status                         today's numbers
+  json                           the same as JSON
+  log KEY VALUE [NOTE]           steps, calories, exercise, stand, water, caffeine, protein, food,
+                                 heart_rate, spo2, weight, sleep, bp_sys, bp_dia, temp, mood, hrv
+  cycle FLOW [SYMPTOMS] [MOOD] [DAY]
+                                 None, Spotting, Light, Medium or Heavy; DAY is YYYY-MM-DD (today if left out)
+  med list | add NAME [DOSE] [SCHEDULE] [STOCK] | take NAME | undo NAME | refill NAME COUNT | remove NAME
+  goal NAME VALUE                steps, move_kcal, exercise_min, stand_hrs, water_ml, cycle_len
+  id FIELD TEXT                  name, blood_type, allergies, conditions, emergency_contact
+  import FILE...                 Apple Health export.xml, a CSV or a JSON payload
+  inbox                          import everything in ~/RBIHealth/inbox
+  export [--open] [--no-crate]   a report for EDX Quill (.quill.json and .rbicrate)
+  backup                         every journal in one .rbicrate
+  screenshot FILE.png [TAB]      a picture of the window (needs no screen)
+  where                          the folders and files in use
+  version | help
+
+The phone app and watch webhooks: edx-health serve   (http://localhost:{HUB_PORT})""")
+}
+
+fn number(String text) {
+    let n = text.to_float() or {
+        eprint(rose.red("'{text}' isn't a number."))
+        exit(2)
+    }
+    return journal.whole(n)
+}
+
+fn need(args, Int count, String usage) {
+    if args.len() < count {
+        eprint(rose.red("usage: edx-health {usage}"))
+        exit(2)
+    }
+}
+
+fn done(Bool ok, String message) {
+    if ok { print(rose.green("✿ ") + message) } else {
+        eprint(rose.red(notice))
+        exit(1)
+    }
+}
+
+fn run_command(args) {
+    let cmd = args[0]
+    let rest = args[1:]
+    match cmd {
+        "status" => print_status(),
+        "json" => print(json.stringify(state, pretty: true)),
+        "help" | "--help" | "-h" => print_help(),
+        "version" | "--version" => print("EDX-HEALTH {app_version()} (rbis {sys.version})"),
+        "where" => {
+            print("data      {journal.base_dir()}")
+            print("journal   {journal.journal_path()}")
+            print("inbox     {journal.inbox_dir()}")
+            print("backups   {journal.backup_dir()}")
+            print("phone app {hub_url()}")
+        },
+        "log" => {
+            need(rest, 2, "log KEY VALUE [NOTE]")
+            done(log("metric", rest[0], number(rest[1]), "", rest[2:].join(" ")), "logged {rest[0]} {rest[1]}")
+        },
+        "cycle" => {
+            need(rest, 1, "cycle FLOW [SYMPTOMS] [MOOD] [DAY]")
+            let flow = rest[0].capitalize()
+            let day = rest.len() > 3 ? rest[3] : ""
+            if day != "" and !journal.is_day(day) {
+                eprint(rose.red("The day must look like 2026-12-19."))
+                exit(2)
+            }
+            done(log("cycle", flow, 0, rest.len() > 2 ? rest[2] : "", rest.len() > 1 ? rest[1] : "", day), "logged {flow}")
+            print("  " + cycle.describe(state))
+        },
+        "med" => run_med(rest),
+        "goal" => {
+            need(rest, 2, "goal NAME VALUE")
+            done(log("setting", rest[0], number(rest[1])), "{rest[0]} is now {rest[1]}")
+        },
+        "id" => {
+            need(rest, 1, "id FIELD TEXT")
+            done(log("setting", "id." + rest[0], 0, "", rest[1:].join(" ")), "saved {rest[0]}")
+        },
+        "import" => {
+            need(rest, 1, "import FILE...")
+            for file in rest {
+                let added = wearables.import_file(path(file)) or {
+                    eprint(rose.red("{file}: {error.message}"))
+                    continue
+                }
+                print(added < 0 ? rose.red("{file}: not a .xml, .csv or .json file") : rose.green("✿ ") + "{file}: {added} new day totals")
+            }
+        },
+        "inbox" => {
+            let taken = wearables.process_inbox()
+            if taken.len() == 0 { print(rose.dim("Nothing waiting in {journal.inbox_dir()}")) }
+            for f in taken { print(rose.green("✿ ") + "{f.name}: {f.added} new") }
+        },
+        "export" => {
+            let out = quill.export_report(state, !rest.contains("--no-crate"))
+            print(rose.green("✿ ") + str(out.json))
+            if out.crate != null { print(rose.green("✿ ") + str(out.crate)) }
+            if rest.contains("--open") and !quill.open_in_quill(out.json) {
+                print(rose.gold("EDX Quill isn't installed here: https://quill.etworks.xyz/"))
+            }
+        },
+        "backup" => print(rose.green("✿ ") + str(quill.backup())),
+        "screenshot" => {
+            need(rest, 1, "screenshot FILE.png [TAB]")
+            let window = HealthWindow()
+            if rest.len() > 1 { window.press(rest[1]) }
+            print(window.snapshot(rest[0], width: 700, scale: 2).path)
+        },
+        _ => {
+            eprint(rose.red("Unknown command '{cmd}'.") + " Try: edx-health help")
+            exit(2)
+        }
+    }
+}
+
+fn run_med(args) {
+    let action = args.len() == 0 ? "list" : args[0]
+    let rest = args[1:]
+    if action == "list" {
+        for m in state.medications {
+            print("{m.taken_today ? "✓" : "○"} {m.name} ({m.dosage}) [{m.schedule}]  {m.stock} left")
+        }
+        return
+    }
+    need(rest, 1, "med {action} NAME ...")
+    let name = rest[0]
+    match action {
+        "add" => done(log("med_add", name, rest.len() > 3 ? number(rest[3]) : 30, rest.len() > 1 ? rest[1] : "", rest.len() > 2 ? rest[2] : ""), "added {name}"),
+        "take" => done(known(name) and log("med_take", name, 1), "{name} taken"),
+        "undo" => done(known(name) and log("med_take", name, -1), "{name} marked not taken"),
+        "refill" => {
+            need(rest, 2, "med refill NAME COUNT")
+            done(known(name) and log("med_refill", name, number(rest[1])), "{name}: {rest[1]} doses added")
+        },
+        "remove" => done(known(name) and log("med_remove", name), "removed {name}"),
+        _ => {
+            eprint(rose.red("usage: edx-health med list | add | take | undo | refill | remove"))
+            exit(2)
+        }
+    }
+}
+
+fn known(String name) -> Bool {
+    if journal.find_med(state, name) != null { return true }
+    notice = "No medication called '{name}'. Add it first: edx-health med add \"{name}\""
+    return false
+}
+
+// ---- the window ------------------------------------------------------------------------------------------------
+
+view HealthWindow {
+    @state var tab: String = "Summary"
+    @state var changes: Int = 0
+
+    body {
+        VStack(spacing: 12) {
+            HStack {
+                Text("EDX-HEALTH").font(:title).color(:amber)
+                Spacer()
+                Text(state.today).dim()
+            }
+            HStack {
+                Button("Summary") { go("Summary") }
+                Button("Vitals") { go("Vitals") }
+                Button("Cycle") { go("Cycle") }
+                Button("Meds") { go("Meds") }
+                Button("Sync") { go("Sync") }
+                Button("Export") { go("Export") }
+            }
+            if notice != "" { Text(notice).color(:amber) }
+
+            if tab == "Summary" {
+                Section(title: "TODAY") {
+                    Text("Steps  {state.totals.steps} / {state.goals.steps}")
+                    ProgressBar(state.totals.steps, total: state.goals.steps)
+                    Text("Move  {state.totals.move_kcal} / {state.goals.move_kcal} kcal")
+                    ProgressBar(state.totals.move_kcal, total: state.goals.move_kcal)
+                    Text("Exercise  {state.totals.exercise_min} / {state.goals.exercise_min} min")
+                    ProgressBar(state.totals.exercise_min, total: state.goals.exercise_min)
+                    Text("Stand  {state.totals.stand_hrs} / {state.goals.stand_hrs} hr")
+                    ProgressBar(state.totals.stand_hrs, total: state.goals.stand_hrs)
+                    Text("Water  {state.totals.water_ml} / {state.goals.water_ml} ml")
+                    ProgressBar(state.totals.water_ml, total: state.goals.water_ml)
+                }
+                HStack {
+                    Button("+1,000 steps") { act("metric", "steps", 1000) }
+                    Button("+100 kcal") { act("metric", "calories", 100) }
+                    Button("+15 min") { act("metric", "exercise", 15) }
+                    Button("+1 hr stand") { act("metric", "stand", 1) }
+                    Button("+250 ml") { act("metric", "water", 250) }
+                }
+                Section(title: "NOW") {
+                    Text("Heart rate  {reading_text("heart_rate")}")
+                    Text("Cycle  {cycle.describe(state)}")
+                    Text("Medications due  {journal.due_today(state).map(m => m.name).join(", ") or { "none" }}")
+                }
+            }
+
+            if tab == "Vitals" {
+                Section(title: "LATEST READINGS") {
+                    Text("Heart rate  {reading_text("heart_rate")}")
+                    Text("Blood oxygen  {reading_text("spo2")}")
+                    Text("Blood pressure  {reading_text("bp_sys")} over {reading_text("bp_dia")}")
+                    Text("Weight  {reading_text("weight")}")
+                    Text("Sleep  {reading_text("sleep")}")
+                    Text("Mood  {reading_text("mood")}")
+                }
+                Section(title: "FOOD AND DRINK TODAY") {
+                    Text("Caffeine {state.totals.caffeine_mg} mg  ·  protein {state.totals.protein_g} g  ·  food {state.totals.calories_in} kcal")
+                    HStack {
+                        Button("+80 mg caffeine") { act("metric", "caffeine", 80) }
+                        Button("+25 g protein") { act("metric", "protein", 25) }
+                        Button("+400 kcal meal") { act("metric", "food", 400) }
+                    }
+                }
+                Section(title: "MOOD") {
+                    HStack {
+                        Button("1 Very low") { act("metric", "mood", 1) }
+                        Button("2 Low") { act("metric", "mood", 2) }
+                        Button("3 Steady") { act("metric", "mood", 3) }
+                        Button("4 Good") { act("metric", "mood", 4) }
+                        Button("5 Great") { act("metric", "mood", 5) }
+                    }
+                }
+                Text("Exact readings (weight, blood pressure, sleep) go in from the phone app or: edx-health log weight 61.5").dim()
+            }
+
+            if tab == "Cycle" {
+                Section(title: "CYCLE") {
+                    Text(cycle.describe(state))
+                    Text("{state.cycle.entries.len()} day(s) logged  ·  {state.cycle.starts.len()} period(s)").dim()
+                    HStack {
+                        Button("None") { act("cycle", "None") }
+                        Button("Spotting") { act("cycle", "Spotting") }
+                        Button("Light") { act("cycle", "Light") }
+                        Button("Medium") { act("cycle", "Medium") }
+                        Button("Heavy") { act("cycle", "Heavy") }
+                    }
+                    for e in state.cycle.entries[-5:].reversed() {
+                        Text("{e.day}  {e.flow}  {e.symptoms}").dim()
+                    }
+                }
+                Text("Phases are calendar estimates for personal tracking, not medical advice or contraception.").dim()
+            }
+
+            if tab == "Meds" {
+                Section(title: "MEDICATIONS AND SUPPLEMENTS") {
+                    if state.medications.len() == 0 {
+                        Text("None yet. Add one from the phone app or: edx-health med add \"Vitamin D3\" \"2000 IU\" 09:00").dim()
+                    }
+                    for m in state.medications {
+                        Button("{m.taken_today ? "✓" : "○"} {m.name} ({m.dosage}) [{m.schedule}]  {m.stock} left") {
+                            act("med_take", m.name, m.taken_today ? -1 : 1)
+                        }.color(m.stock <= 3 ? :red : (m.taken_today ? :green : :pink))
+                    }
+                }
+            }
+
+            if tab == "Sync" {
+                Section(title: "THIS DEVICE") {
+                    Text("Device  {journal.device_id()}")
+                    Text("Journals  {journal.sync_dir()}").dim()
+                    Text("{state.events} events from: {state.devices.join(", ")}")
+                    Text("Phone app and watch webhooks  {hub_url()}")
+                }
+                HStack {
+                    Button("Import inbox") { refresh("Imported {wearables.process_inbox().len()} file(s) from the inbox.") }
+                    Button("Open the web app") { open_in_browser("http://localhost:{HUB_PORT}") }
+                }
+            }
+
+            if tab == "Export" {
+                Section(title: "EDX QUILL") {
+                    Text("A report of today, your vitals, cycle and medications as an EDX Quill document.")
+                    HStack {
+                        Button("Export report") { export_now(false) }
+                        Button("Open in EDX Quill") { export_now(true) }
+                    }
+                }
+                Section(title: "BACKUP") {
+                    Text("Every device journal in one self-checking .rbicrate.")
+                    Button("Back up now") { refresh("Backup: {quill.backup()}") }
+                }
+            }
+            HStack {
+                Text("{app_version()}  ·  {journal.device_id()}").dim()
+                Spacer()
+                Button("Refresh") { refresh("") }.color(:grey)
+            }
+        }
+    }
+
+    fn go(String name) {
+        notice = ""
+        tab = name
+    }
+
+    fn act(String kind, String key, val = 0) {
+        notice = ""
+        log(kind, key, val)
+        changes += 1
+    }
+
+    fn refresh(String message) {
+        reload()
+        notice = message
+        changes += 1
+    }
+
+    fn export_now(Bool open) {
+        let out = quill.export_report(state)
+        notice = "Saved {out.json.name} and {out.crate.name} in {journal.backup_dir()}"
+        if open and !quill.open_in_quill(out.json) { notice = notice + ". EDX Quill isn't installed here." }
+        changes += 1
+    }
+}
+
+fn main(args) {
+    journal.init_dirs()
+    if args.len() > 0 and args[0] != "app" {
+        run_command(args)
+        return
+    }
+    HealthWindow().show(title: "EDX-HEALTH", width: 700)
+}

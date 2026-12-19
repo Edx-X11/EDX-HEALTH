@@ -1,0 +1,21 @@
+{"id":"1772366400000_desk_steps_000001","t":1772366400000,"day":"2026-03-01","device":"desk","kind":"setting","key":"steps","val":8000,"unit":"steps","note":""}
+{"id":"1772366400000_desk_id_blood_type_000002","t":1772366400000,"day":"2026-03-01","device":"desk","kind":"setting","key":"id.blood_type","val":0,"unit":"","note":"O+"}
+{"id":"1772366400000_desk_id_emergency_contact_000003","t":1772366400000,"day":"2026-03-01","device":"desk","kind":"setting","key":"id.emergency_contact","val":0,"unit":"","note":"Sam 07000 000000"}
+{"id":"1772366400000_desk_Vitamin_D3_000004","t":1772366400000,"day":"2026-03-01","device":"desk","kind":"med_add","key":"Vitamin D3","val":5,"unit":"2000 IU","note":"09:00"}
+{"id":"1772366400000_desk_Magnesium_000005","t":1772366400000,"day":"2026-03-01","device":"desk","kind":"med_add","key":"Magnesium","val":30,"unit":"400 mg","note":"21:30"}
+{"id":"1773572400000_phone_steps_shared","t":1773572400000,"day":"2026-03-15","device":"phone","kind":"metric","key":"steps","val":1000,"unit":"steps","note":""}
+{"id":"1772452800000_desk_Vitamin_D3_000006","t":1772452800000,"day":"2026-03-02","device":"desk","kind":"med_take","key":"Vitamin D3","val":1,"unit":"","note":""}
+{"id":"1772539200000_desk_vitamin_d3_000007","t":1772539200000,"day":"2026-03-03","device":"desk","kind":"med_take","key":"vitamin d3","val":1,"unit":"","note":""}
+{"id":"1773489600000_desk_steps_000008","t":1773489600000,"day":"2026-03-14","device":"desk","kind":"metric","key":"steps","val":9000,"unit":"steps","note":""}
+{"id":"1773489600000_desk_weight_000009","t":1773489600000,"day":"2026-03-14","device":"desk","kind":"metric","key":"weight","val":61.5,"unit":"kg","note":""}
+{"id":"1773561600000_desk_steps_000010","t":1773561600000,"day":"2026-03-15","device":"desk","kind":"metric","key":"steps","val":1200,"unit":"steps","note":""}
+{"id":"1773565200000_desk_water_000011","t":1773565200000,"day":"2026-03-15","device":"desk","kind":"metric","key":"water","val":250,"unit":"ml","note":""}
+{"id":"1773568800000_desk_water_000012","t":1773568800000,"day":"2026-03-15","device":"desk","kind":"metric","key":"water","val":250,"unit":"ml","note":""}
+{"id":"1773565500000_desk_Vitamin_D3_000013","t":1773565500000,"day":"2026-03-15","device":"desk","kind":"med_take","key":"Vitamin D3","val":1,"unit":"","note":""}
+{"id":"1773565560000_desk_Magnesium_000014","t":1773565560000,"day":"2026-03-15","device":"desk","kind":"med_take","key":"Magnesium","val":1,"unit":"","note":""}
+{"id":"1773565620000_desk_Magnesium_000015","t":1773565620000,"day":"2026-03-15","device":"desk","kind":"med_take","key":"Magnesium","val":-1,"unit":"","note":""}
+{"id":"1773579600000_desk_food_000016","t":1773579600000,"day":"2026-03-15","device":"desk","kind":"metric","key":"food","val":412.5,"unit":"kcal","note":""}
+{"id":"1773583200000_desk_Iron_000017","t":1773583200000,"day":"2026-03-15","device":"desk","kind":"med_add","key":"Iron","val":0,"unit":"","note":""}
+{"id":"1773583260000_desk_iron_000018","t":1773583260000,"day":"2026-03-15","device":"desk","kind":"med_remove","key":"iron","val":0,"unit":"","note":""}
+{"id":"1773586800000_desk_Vitamin_D3_000019","t":1773586800000,"day":"2026-03-15","device":"desk","kind":"med_refill","key":"Vitamin D3","val":1,"unit":"","note":""}
+{"id":"1773590400000_desk_mood_000020","t":1773590400000,"day":"2026-03-15","device":"desk","kind":"metric","key":"mood","val":4,"unit":"/5","note":""}

@@ -1,0 +1,77 @@
+// Cycle maths for EDX-HEALTH: period starts, average cycle length, cycle day and a phase estimate.
+// Everything is worked out from the days that were logged, so two devices always agree.
+// These are calendar estimates for personal tracking. They are not medical advice and not contraception.
+
+import "./journal.rbis" as journal
+
+const BLEEDING = ["Light", "Medium", "Heavy"]
+const NEW_PERIOD_GAP = 7        // a bleeding day more than this many days after the last one starts a new period
+const MIN_CYCLE = 15
+const MAX_CYCLE = 60
+const CYCLES_AVERAGED = 6
+const PERIOD_DAYS = 5
+const LUTEAL_DAYS = 14
+
+// The first day of each period, from the logged entries (oldest first).
+fn period_starts(entries) {
+    var starts = []
+    var last_bleed = null
+    for e in entries.sort_by(x => x.day) {
+        if !BLEEDING.contains(e.flow) { continue }
+        let n = journal.day_number(e.day)
+        if last_bleed == null or n - last_bleed > NEW_PERIOD_GAP { starts.push(e.day) }
+        last_bleed = n
+    }
+    return starts
+}
+
+// The average gap between the last few period starts, or `fallback` when there aren't two starts to compare.
+fn average_length(starts, Int fallback = 28) -> Int {
+    var gaps = []
+    for i in 1..<starts.len() {
+        let gap = journal.day_number(starts[i]) - journal.day_number(starts[i - 1])
+        if MIN_CYCLE <= gap <= MAX_CYCLE { gaps.push(gap) }
+    }
+    if gaps.len() == 0 { return fallback }
+    return int(round(gaps[-CYCLES_AVERAGED:].avg()))
+}
+
+fn phase_name(Int day, Int length) -> String {
+    let ovulation = length - LUTEAL_DAYS
+    if day > length { return "Late" }
+    if day <= PERIOD_DAYS { return "Menstrual" }
+    if day < ovulation - 5 { return "Follicular" }
+    if day <= ovulation + 1 { return "Ovulatory" }
+    return "Luteal"
+}
+
+// Fills in state.cycle from its entries: starts, cycle_len, cycle_day, phase, next_period_in.
+fn summarise(state) {
+    let c = state.cycle
+    c.starts = period_starts(c.entries)
+    c.cycle_len = average_length(c.starts, int(state.goals.cycle_len))
+    c.cycle_day = null
+    c.next_period_in = null
+    c.phase = "No period logged yet"
+    if c.starts.len() == 0 { return state }
+    let day = journal.day_number(state.today) - journal.day_number(c.starts.last()) + 1
+    if day < 1 { return state }
+    if day > MAX_CYCLE * 2 {
+        c.phase = "No recent period logged"
+        return state
+    }
+    c.cycle_day = day
+    c.phase = phase_name(day, c.cycle_len)
+    c.next_period_in = c.cycle_len + 1 - day
+    return state
+}
+
+fn describe(state) -> String {
+    let c = state.cycle
+    if c.cycle_day == null { return c.phase }
+    if c.phase == "Late" { return "Day {c.cycle_day}: period expected {-c.next_period_in} day(s) ago (cycle about {c.cycle_len} days)" }
+    return "{c.phase} phase, day {c.cycle_day} of about {c.cycle_len} (next period in about {c.next_period_in} day(s))"
+}
+
+// The whole state for today: every journal replayed, with the cycle worked out.
+fn load(String today = "", dir = null) => summarise(journal.fold(journal.read_all(dir), today))

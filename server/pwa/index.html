@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#160c12">
+  <meta name="color-scheme" content="dark light">
+  <title>EDX-HEALTH</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <h1>EDX-HEALTH</h1>
+    <button id="badge" class="badge" type="button" title="Sync now">Loading</button>
+  </header>
+  <p id="message" class="message" role="status" hidden></p>
+
+  <main>
+    <section class="card" aria-labelledby="h-today">
+      <h2 id="h-today">Today <small id="today-date"></small></h2>
+      <div id="rings" class="rings"></div>
+      <div class="grid" id="quick-activity"></div>
+      <p id="nutrition" class="line"></p>
+      <div class="grid three" id="quick-nutrition"></div>
+    </section>
+
+    <section class="card" aria-labelledby="h-vitals">
+      <h2 id="h-vitals">Heart and vitals</h2>
+      <p class="big"><span id="bpm">–</span> <small id="bpm-source"></small></p>
+      <svg id="spark" class="spark" viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label="Recent heart rate readings"></svg>
+      <dl id="vitals" class="vitals"></dl>
+      <form id="reading-form" class="row">
+        <label class="grow">Reading
+          <select id="reading-key"></select>
+        </label>
+        <label class="grow">Value
+          <input id="reading-value" type="number" step="any" inputmode="decimal" required>
+        </label>
+        <button type="submit">Log</button>
+      </form>
+    </section>
+
+    <section class="card" aria-labelledby="h-cycle">
+      <h2 id="h-cycle">Cycle</h2>
+      <p id="cycle-text" class="line"></p>
+      <form id="cycle-form">
+        <div class="grid three" id="flow-buttons"></div>
+        <div class="row">
+          <label class="grow">Symptoms <input id="cycle-symptoms" type="text" maxlength="200" placeholder="Cramps, headache"></label>
+          <label>Mood
+            <select id="cycle-mood"><option value="">–</option><option>Steady</option><option>Energised</option><option>Sensitive</option><option>Fatigued</option></select>
+          </label>
+          <label>Day <input id="cycle-day" type="date"></label>
+        </div>
+      </form>
+      <ul id="cycle-recent" class="list"></ul>
+      <p class="note">Phases are calendar estimates for personal tracking. They aren't medical advice and aren't contraception.</p>
+    </section>
+
+    <section class="card" aria-labelledby="h-meds">
+      <h2 id="h-meds">Medications and supplements</h2>
+      <ul id="meds" class="list meds"></ul>
+      <details>
+        <summary>Add one</summary>
+        <form id="med-form" class="stack">
+          <label>Name <input id="med-name" type="text" maxlength="80" required></label>
+          <div class="row">
+            <label class="grow">Dose <input id="med-dose" type="text" maxlength="40" placeholder="400 mg"></label>
+            <label>Time <input id="med-time" type="time"></label>
+            <label>Doses <input id="med-stock" type="number" min="1" max="10000" value="30"></label>
+          </div>
+          <button type="submit">Save</button>
+        </form>
+      </details>
+    </section>
+
+    <section class="card" aria-labelledby="h-id">
+      <h2 id="h-id">Medical ID</h2>
+      <dl id="id-view" class="vitals"></dl>
+      <details>
+        <summary>Edit</summary>
+        <form id="id-form" class="stack">
+          <label>Name <input data-id="name" type="text" maxlength="120"></label>
+          <label>Blood type <input data-id="blood_type" type="text" maxlength="12"></label>
+          <label>Allergies <input data-id="allergies" type="text" maxlength="300"></label>
+          <label>Conditions <input data-id="conditions" type="text" maxlength="300"></label>
+          <label>Emergency contact <input data-id="emergency_contact" type="text" maxlength="200"></label>
+          <button type="submit">Save</button>
+        </form>
+      </details>
+    </section>
+
+    <section class="card" aria-labelledby="h-more">
+      <h2 id="h-more">Goals, export and devices</h2>
+      <details>
+        <summary>Daily goals</summary>
+        <form id="goal-form" class="stack">
+          <label>Steps <input data-goal="steps" type="number" min="1"></label>
+          <label>Move (kcal) <input data-goal="move_kcal" type="number" min="1"></label>
+          <label>Exercise (min) <input data-goal="exercise_min" type="number" min="1"></label>
+          <label>Stand (hours) <input data-goal="stand_hrs" type="number" min="1" max="24"></label>
+          <label>Water (ml) <input data-goal="water_ml" type="number" min="1"></label>
+          <label>Usual cycle length (days, used until two periods are logged) <input data-goal="cycle_len" type="number" min="15" max="60"></label>
+          <button type="submit">Save</button>
+        </form>
+      </details>
+      <details>
+        <summary>This device</summary>
+        <form id="device-form" class="stack">
+          <label>Name shown on what this device logs <input id="device-name" type="text" maxlength="40" pattern="[A-Za-z0-9_\-]+" required></label>
+          <button type="submit">Save</button>
+        </form>
+        <p id="devices" class="note"></p>
+      </details>
+      <p><a id="export-link" class="button" href="api/export/edx-quill" download>Download a report for EDX Quill</a></p>
+      <p class="note">Watches and automations post JSON to <code>/api/watch</code>, <code>/api/ingest/apple</code>, <code>/api/ingest/android</code> or <code>/api/live/bpm</code> on this address.</p>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

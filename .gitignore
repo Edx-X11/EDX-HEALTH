@@ -1,0 +1,12 @@
+# build output
+dist/
+_site/
+__pycache__/
+*.pyc
+
+# editors and systems
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

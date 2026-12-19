@@ -1,0 +1,77 @@
+name: Pages
+
+# Builds the website from wiki/ (the guide) and site/, then deploys it to GitHub Pages.
+# Runs after every release too, so the home page names the newest version.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'wiki/**'
+      - '.github/workflows/pages.yml'
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # After a release, ask for that release by its tag: GitHub's "latest" answer can lag a minute behind.
+      # The tag is v<series>.<run number of the Release run>.
+      - name: Look up the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_RUN: ${{ github.event.workflow_run.run_number }}
+        run: |
+          tag=""
+          if [ -n "$RELEASE_RUN" ]; then tag="v$(tr -d ' \n\r' < VERSION).$RELEASE_RUN"; fi
+          for attempt in 1 2 3 4 5 6; do
+            if [ -n "$tag" ] && gh api "repos/${GITHUB_REPOSITORY}/releases/tags/$tag" > /tmp/release.json 2>/dev/null; then
+              echo "Using $tag"; exit 0
+            fi
+            [ -z "$tag" ] && break
+            echo "Release $tag isn't visible yet; waiting ($attempt)"; sleep 10
+          done
+          gh api "repos/${GITHUB_REPOSITORY}/releases/latest" > /tmp/release.json 2>/dev/null || echo '{}' > /tmp/release.json
+          echo "Using latest: $(python3 -c 'import json; print(json.load(open("/tmp/release.json")).get("tag_name", "none"))')"
+
+      - name: Build the site
+        run: |
+          pip install --quiet markdown==3.7
+          python site/build.py --release /tmp/release.json --out _site
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

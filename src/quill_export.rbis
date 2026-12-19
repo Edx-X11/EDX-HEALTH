@@ -1,0 +1,151 @@
+// EDX Quill export for EDX-HEALTH: a wellness report as an EDX Quill JSON document (format "edx-quill",
+// version 1, as described on https://github.com/Edx-X11/EDX-Quill/wiki/EDX-Quill-JSON) and as a quill-doc
+// .rbicrate holding the .quill.json and a plain-text copy. Both open in EDX Quill.
+
+import "./journal.rbis" as journal
+import "./cycle.rbis" as cycle
+
+fn run(String text, marks = null) => marks == null ? {text: text} : {text: text, marks: marks}
+
+fn para(String text, String style = "Normal") => {type: "paragraph", style: style, runs: [run(text.replace("\n", " "))]}
+
+fn bullet(String text) => para(text, "ListBullet")
+
+// A table block: rows of cells, each cell one paragraph; the first row is bold.
+fn table_block(rows) {
+    var out = []
+    for i in 0..<rows.len() {       // by position: `for i, row in rows` would unpack each row instead
+        let marks = i == 0 ? ["bold"] : null
+        out.push(rows[i].map(cell => [{type: "paragraph", style: "Normal", runs: [run(str(cell), marks)]}]))
+    }
+    return {type: "table", rows: out}
+}
+
+fn reading(state, String key, String label) {
+    let r = state.latest.get(key)
+    return r == null ? "{label}: no reading yet" : "{label}: {r.val} {r.unit} ({r.day}, {r.device})"
+}
+
+// The report as an EDX Quill document (a table ready for json.stringify).
+fn document(state, String made = "") {
+    let t = state.totals
+    let g = state.goals
+    var body = [
+        para("EDX-HEALTH report", "Title"),
+        {type: "paragraph", style: "Normal", runs: [run("{state.today}, made on {journal.device_id()}{made == "" ? "" : " at " + made}", ["italic"])]},
+
+        para("Activity and hydration", "Heading1"),
+        bullet("Steps: {t.steps} of {g.steps} ({journal.percent(t.steps, g.steps)}%)"),
+        bullet("Move: {t.move_kcal} of {g.move_kcal} kcal"),
+        bullet("Exercise: {t.exercise_min} of {g.exercise_min} min"),
+        bullet("Stand: {t.stand_hrs} of {g.stand_hrs} hr"),
+        bullet("Water: {t.water_ml} of {g.water_ml} ml"),
+        bullet("Caffeine: {t.caffeine_mg} mg, protein: {t.protein_g} g, food: {t.calories_in} kcal"),
+
+        para("Vitals", "Heading1"),
+        bullet(reading(state, "heart_rate", "Heart rate")),
+        bullet(reading(state, "spo2", "Blood oxygen")),
+        bullet(reading(state, "bp_sys", "Blood pressure (systolic)")),
+        bullet(reading(state, "bp_dia", "Blood pressure (diastolic)")),
+        bullet(reading(state, "weight", "Weight")),
+        bullet(reading(state, "sleep", "Sleep")),
+        bullet(reading(state, "mood", "Mood")),
+
+        para("Cycle", "Heading1"),
+        para(cycle.describe(state))
+    ]
+    let recent = state.cycle.entries[-10:]
+    if recent.len() > 0 {
+        var rows = [["Day", "Flow", "Symptoms", "Mood"]]
+        for e in recent { rows.push([e.day, e.flow, e.symptoms, e.mood]) }
+        body.push(table_block(rows))
+    }
+    body.push(para("Cycle phases are calendar estimates for personal tracking, not medical advice or contraception.", "Quote"))
+
+    body.push(para("Medications and supplements", "Heading1"))
+    if state.medications.len() == 0 {
+        body.push(para("None added."))
+    } else {
+        var rows = [["Name", "Dose", "Schedule", "Today", "Doses left"]]
+        for m in state.medications {
+            rows.push([m.name, m.dosage, m.schedule, m.taken_today ? "Taken" : "Due", m.stock])
+        }
+        body.push(table_block(rows))
+    }
+
+    let id = state.medical_id
+    if journal.ID_FIELDS.any(f => id[f] != "") {
+        body.push(para("Medical ID", "Heading1"))
+        body.push(table_block([
+            ["Name", id.name], ["Blood type", id.blood_type], ["Allergies", id.allergies],
+            ["Conditions", id.conditions], ["Emergency contact", id.emergency_contact]
+        ]))
+    }
+    return {
+        format: "edx-quill",
+        version: 1,
+        meta: {title: "EDX-HEALTH report {state.today}", author: id.name == "" ? "EDX-HEALTH" : id.name, pageSize: "A4", marginTwips: 1440},
+        body: body
+    }
+}
+
+// The same report as plain text: one paragraph per line, table cells separated by tabs.
+fn plain_text(doc) -> String {
+    var lines = []
+    for block in doc.body {
+        if block.type == "table" {
+            for row in block.rows { lines.push(row.map(cell => cell[0].runs.map(r => r.text).join("")).join("\t")) }
+        } else {
+            let text = block.runs.map(r => r.text).join("")
+            lines.push(block.style == "ListBullet" ? "• " + text : text)
+        }
+    }
+    return lines.join("\n") + "\n"
+}
+
+// Writes ~/RBIHealth/backups/EDX-Health-Report-<day>.quill.json and, with crate: true, a .rbicrate beside it.
+// Returns {json, crate} with the paths (crate is null when it wasn't asked for).
+fn export_report(state, Bool crate_too = true, out_dir = null) {
+    journal.init_dirs()
+    let folder = out_dir ?? journal.backup_dir()
+    let name = "EDX-Health-Report-{state.today}"
+    let doc = document(state, time.format("HH:mm"))
+    let json_file = folder / "{name}.quill.json"
+    json.write(json_file, doc)
+    var crate_file = null
+    if crate_too {
+        let stage = fs.temp(dir: true)
+        json.write(stage / "{name}.quill.json", doc)
+        (stage / "{name}.txt").write(plain_text(doc))
+        crate_file = crate.pack(stage, folder / "{name}.rbicrate", name: "EDX-HEALTH report {state.today}",
+            kind: "quill-doc", tags: ["edx-health", "report"], description: "Wellness report exported by EDX-HEALTH")
+        for f in stage.list() { f.delete() }
+        stage.delete()
+    }
+    return {json: json_file, crate: crate_file}
+}
+
+// The command that starts EDX Quill here, or null when it isn't installed.
+fn quill_command() {
+    if env.which("edx-quill") != null { return "edx-quill" }
+    for candidate in [p"/opt/edx-quill/bin/edx-quill", p"/Applications/EDX Quill.app/Contents/MacOS/EDX Quill"] {
+        if candidate.exists() { return str(candidate) }
+    }
+    return null
+}
+
+// Opens a document in EDX Quill without waiting for it to close. False when EDX Quill isn't installed.
+fn open_in_quill(file) -> Bool {
+    let cmd = quill_command()
+    if cmd == null { return false }
+    spawn { sh.run("{cmd} {str(file)}", check: false) }
+    return true
+}
+
+// A full backup: every journal in the sync folder, in one self-checking .rbicrate.
+fn backup() {
+    journal.init_dirs()
+    return crate.pack(journal.sync_dir(), journal.backup_dir() / "edx-health-backup-{time.today()}.rbicrate",
+        name: "EDX-HEALTH backup {time.today()}", kind: "generic", tags: ["edx-health", "backup"],
+        description: "Every device journal from ~/RBIHealth/sync")
+}

@@ -1,0 +1,277 @@
+// EDX-HEALTH journal engine: append-only event journals, merged without conflicts.
+//
+// Every device writes its own file, ~/RBIHealth/sync/journal_<device>.jsonl, one JSON event per line, and never
+// edits a line once written. Today's numbers are worked out by replaying every journal in the folder, so syncing is
+// just copying files (Syncthing, a USB stick, anything): two devices can never overwrite each other.
+// The format is described in wiki/Journal-Format.md; server/edx_health_server.py implements the same rules, and
+// tests/fixtures holds a journal both must agree on.
+
+const FORMAT_VERSION = 1
+
+// metric keys that add up over a day, and the name of the total they feed
+const ADDITIVE = {
+    steps: "steps", calories: "move_kcal", exercise: "exercise_min", stand: "stand_hrs",
+    water: "water_ml", caffeine: "caffeine_mg", protein: "protein_g", food: "calories_in"
+}
+// metric keys where the newest reading is what matters, with the range a reading must be in
+const SAMPLES = {
+    heart_rate: [25, 250], spo2: [50, 100], weight: [1, 500], sleep: [0, 24], bp_sys: [40, 300],
+    bp_dia: [20, 200], temp: [30, 45], mood: [1, 5], hrv: [1, 400]
+}
+const UNITS = {
+    steps: "steps", calories: "kcal", exercise: "min", stand: "hr", water: "ml", caffeine: "mg", protein: "g",
+    food: "kcal", heart_rate: "bpm", spo2: "%", weight: "kg", sleep: "hr", bp_sys: "mmHg", bp_dia: "mmHg",
+    temp: "°C", mood: "/5", hrv: "ms"
+}
+const GOALS = {steps: 10000, move_kcal: 600, exercise_min: 30, stand_hrs: 12, water_ml: 2500, cycle_len: 28}
+const FLOWS = ["None", "Spotting", "Light", "Medium", "Heavy"]
+const ID_FIELDS = ["name", "blood_type", "allergies", "conditions", "emergency_contact"]
+const HR_HISTORY = 24
+
+// ---- where things live ---------------------------------------------------------------------------------------
+
+fn base_dir() => path(env.get("RBIHEALTH_DIR", "~/RBIHealth"))
+fn sync_dir() => base_dir() / "sync"
+fn inbox_dir() => base_dir() / "inbox"
+fn processed_dir() => base_dir() / "processed"
+fn backup_dir() => base_dir() / "backups"
+
+fn init_dirs() {
+    for d in [sync_dir(), inbox_dir(), processed_dir(), backup_dir()] {
+        d.mkdir() unless d.exists()
+    }
+}
+
+fn clean_name(String text) => text.trim().regex_replace('[^A-Za-z0-9_-]', "_")
+
+fn device_id() -> String {
+    let name = clean_name(env.get("EDX_HEALTH_DEVICE", sys.hostname() ?? "device"))
+    return name == "" ? "device" : name
+}
+
+fn journal_path(String device = "") => sync_dir() / "journal_{clean_name(device == "" ? device_id() : device)}.jsonl"
+
+// ---- dates ---------------------------------------------------------------------------------------------------
+
+// Days since 1970-01-01 for a "YYYY-MM-DD" date (the usual civil-calendar sum), so dates can be subtracted.
+fn day_number(String day) -> Int {
+    let parts = day.split("-")
+    var y = parts[0].to_int()
+    let m = parts[1].to_int()
+    let d = parts[2].to_int()
+    if m <= 2 { y -= 1 }
+    let era = (y >= 0 ? y : y - 399) / 400
+    let yoe = y - era * 400
+    let doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    return era * 146097 + doe - 719468
+}
+
+fn is_day(text) -> Bool => type_of(text) == "String" and regex('^\d{4}-\d{2}-\d{2}$').matches(text)
+
+// ---- events --------------------------------------------------------------------------------------------------
+
+// What's wrong with an event before it's written, or null when it's fine.
+fn problem(String kind, String key, val) {
+    if kind == "metric" {
+        if ADDITIVE.has(key) {
+            return val > 0 and val <= 1000000 ? null : "{key} must be between 0 and 1,000,000"
+        }
+        if SAMPLES.has(key) {
+            let r = SAMPLES[key]
+            return r[0] <= val <= r[1] ? null : "{key} must be between {r[0]} and {r[1]}"
+        }
+        return "unknown metric '{key}'"
+    }
+    if kind == "cycle" { return FLOWS.contains(key) ? null : "flow must be one of {FLOWS.join(", ")}" }
+    if ["med_add", "med_take", "med_refill", "med_remove"].contains(kind) {
+        if key.trim() == "" { return "a medication needs a name" }
+        if kind == "med_refill" and val <= 0 { return "a refill must add at least one dose" }
+        return null
+    }
+    if kind == "setting" {
+        if GOALS.has(key) { return val > 0 ? null : "{key} must be more than 0" }
+        if key.starts_with("id.") and ID_FIELDS.contains(key[3:]) { return null }
+        return "unknown setting '{key}'"
+    }
+    return "unknown kind '{kind}'"
+}
+
+var last_t = 0
+
+// The time in milliseconds, never the same twice: events made in one millisecond keep the order they were made in.
+fn next_t() -> Int {
+    let now = time.ms()
+    last_t = now > last_t ? now : last_t + 1
+    return last_t
+}
+
+fn new_event(String kind, String key, val = 0, String unit = "", String note = "", String device = "", String day = "") {
+    let t = next_t()
+    let dev = clean_name(device == "" ? device_id() : device)
+    return {
+        id: "{t}_{dev}_{clean_name(key)}_{uuid()[0:6]}",
+        t: t,
+        day: day == "" ? time.today() : day,
+        device: dev,
+        kind: kind,
+        key: key,
+        val: val,
+        unit: unit == "" ? UNITS.get(key, "") : unit,
+        note: note
+    }
+}
+
+// Writes an event to this device's journal. Throws a ValueError for an event that makes no sense.
+fn record(String kind, String key, val = 0, String unit = "", String note = "", String device = "", String day = "") {
+    let why = problem(kind, key, val)
+    if why != null { throw ValueError(why) }
+    let ev = new_event(kind, key, val, unit, note, device, day)
+    append_event(ev)
+    return ev
+}
+
+fn append_event(ev, String device = "") {
+    init_dirs()
+    fs.append(journal_path(device), json.stringify(ev) + "\n")
+}
+
+// A line of a journal as an event, or null for a line that isn't one (half-written, hand-edited, another version).
+fn parse_line(String line) {
+    if line.trim() == "" { return null }
+    let raw = json.parse(line) or { return null }
+    if type_of(raw) != "Table" { return null }
+    if type_of(raw.get("id")) != "String" or type_of(raw.get("kind")) != "String" { return null }
+    if !is_day(raw.get("day")) { return null }
+    let t = raw.get("t", 0)
+    let val = raw.get("val", 0)
+    if !["Int", "Float"].contains(type_of(t)) or !["Int", "Float"].contains(type_of(val)) { return null }
+    return {
+        id: raw.id, t: t, day: raw.day, device: str(raw.get("device", "")), kind: raw.kind,
+        key: str(raw.get("key", "")), val: val, unit: str(raw.get("unit", "")), note: str(raw.get("note", ""))
+    }
+}
+
+// Every event from every journal in the folder: each id once, oldest first.
+fn read_all(dir = null) {
+    let folder = dir ?? sync_dir()
+    var seen = {}
+    var events = []
+    if !folder.exists() { return events }
+    for file in folder.list().sort_by(f => f.name) {
+        if !(file.name.starts_with("journal_") and file.name.ends_with(".jsonl")) { continue }
+        for line in file.read_lines() {
+            let ev = parse_line(line)
+            if ev == null or seen.has(ev.id) { continue }
+            seen[ev.id] = true
+            events.push(ev)
+        }
+    }
+    return events.sort_by(e => (e.t, e.id))
+}
+
+// ---- the fold: events in, state out --------------------------------------------------------------------------
+
+fn empty_state(String today) => {
+    version: FORMAT_VERSION,
+    today: today,
+    totals: {steps: 0, move_kcal: 0, exercise_min: 0, stand_hrs: 0, water_ml: 0, caffeine_mg: 0, protein_g: 0, calories_in: 0},
+    goals: GOALS.copy(),
+    latest: {},
+    hr_history: [],
+    medications: [],
+    cycle: {entries: [], starts: [], cycle_len: 28, cycle_day: null, phase: "No period logged yet", next_period_in: null},
+    medical_id: {name: "", blood_type: "", allergies: "", conditions: "", emergency_contact: ""},
+    events: 0,
+    devices: []
+}
+
+fn find_med(state, String name) {
+    for m in state.medications {
+        if m.name.lower() == name.lower() { return m }
+    }
+    return null
+}
+
+fn whole(n) => n == round(n) ? int(round(n)) : n
+
+fn apply_event(state, ev) {
+    let val = ev.val
+    if ev.kind == "metric" {
+        if ADDITIVE.has(ev.key) {
+            if ev.day == state.today {
+                let name = ADDITIVE[ev.key]
+                state.totals[name] = whole(state.totals[name] + val)
+            }
+        } else if SAMPLES.has(ev.key) {
+            state.latest[ev.key] = {val: whole(val), unit: ev.unit, day: ev.day, t: ev.t, device: ev.device}
+            if ev.key == "heart_rate" {
+                state.hr_history.push(whole(val))
+                if state.hr_history.len() > HR_HISTORY { state.hr_history.remove(0) }
+            }
+        }
+    } else if ev.kind == "cycle" {
+        if FLOWS.contains(ev.key) {
+            state.cycle.entries = state.cycle.entries.filter(e => e.day != ev.day)
+            state.cycle.entries.push({day: ev.day, flow: ev.key, symptoms: ev.note, mood: ev.unit})
+        }
+    } else if ev.kind == "med_add" {
+        let name = ev.key.trim()
+        if name == "" { return }
+        let med = find_med(state, name)
+        if med == null {
+            state.medications.push({
+                name: name, dosage: ev.unit == "" ? "1 dose" : ev.unit, schedule: ev.note == "" ? "Daily" : ev.note,
+                stock: int(val) > 0 ? int(val) : 30, taken_today: false
+            })
+        } else {
+            if ev.unit != "" { med.dosage = ev.unit }
+            if ev.note != "" { med.schedule = ev.note }
+            if int(val) > 0 { med.stock = int(val) }
+        }
+    } else if ev.kind == "med_remove" {
+        state.medications = state.medications.filter(m => m.name.lower() != ev.key.trim().lower())
+    } else if ev.kind == "med_take" {
+        let med = find_med(state, ev.key.trim())
+        if med == null { return }
+        if val >= 0 {
+            if med.stock > 0 { med.stock -= 1 }
+            if ev.day == state.today { med.taken_today = true }
+        } else {
+            med.stock += 1
+            if ev.day == state.today { med.taken_today = false }
+        }
+    } else if ev.kind == "med_refill" {
+        let med = find_med(state, ev.key.trim())
+        if med != null and int(val) > 0 { med.stock += int(val) }
+    } else if ev.kind == "setting" {
+        if GOALS.has(ev.key) {
+            if val > 0 { state.goals[ev.key] = whole(val) }
+        } else if ev.key.starts_with("id.") and ID_FIELDS.contains(ev.key[3:]) {
+            state.medical_id[ev.key[3:]] = ev.note
+        }
+    }
+}
+
+// Replays events (oldest first, as read_all gives them) into the state for `today`.
+fn fold(events, String today = "") {
+    let state = empty_state(today == "" ? time.today() : today)
+    var devices = {}
+    for ev in events {
+        apply_event(state, ev)
+        if ev.device != "" { devices[ev.device] = true }
+    }
+    state.events = events.len()
+    state.devices = devices.keys().sorted()
+    state.cycle.entries = state.cycle.entries.sort_by(e => e.day)
+    return state
+}
+
+fn low_stock(state, Int at_most = 3) => state.medications.filter(m => m.stock <= at_most)
+fn due_today(state) => state.medications.filter(m => !m.taken_today)
+
+fn percent(current, goal) -> Int {
+    if goal <= 0 { return 0 }
+    let pct = round(current * 100.0 / goal)
+    return pct > 100 ? 100 : int(pct)
+}

@@ -1,0 +1,108 @@
+name: Release
+
+# Every change to the app on main becomes a release: the app as .tar.gz, .zip and .rbicrate, the installers and
+# SHA256SUMS, on a GitHub release that the installers and "edx-health update" pick up.
+# Versions are <series>.<build>: the series (e.g. 0.1) is the VERSION file.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'server/**'
+      - 'tools/**'
+      - 'widgets/**'
+      - 'bin/**'
+      - 'installers/**'
+      - 'packaging/**'
+      - 'VERSION'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Get RBIScript
+        run: |
+          mkdir -p "$RUNNER_TEMP/rbis"
+          curl -fsSL --retry 3 https://github.com/Edx-X11/RBIScript/releases/latest/download/rbis.jar -o "$RUNNER_TEMP/rbis/rbis.jar"
+          printf '#!/bin/sh\nexec java -jar "%s/rbis/rbis.jar" "$@"\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/rbis/rbis"
+          chmod +x "$RUNNER_TEMP/rbis/rbis"
+          echo "$RUNNER_TEMP/rbis" >> "$GITHUB_PATH"
+
+      - name: Work out the version
+        id: version
+        run: |
+          series=$(tr -d ' \n\r' < VERSION)
+          case "$series" in ''|*[!0-9.]*) echo "VERSION must be a series like 0.1, not '$series'"; exit 1;; esac
+          version="$series.${GITHUB_RUN_NUMBER}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Releasing $version"
+
+      - name: Test
+        run: |
+          rbis --no-color check src/*.rbis tests/*.rbis
+          rbis --no-color test tests/
+          python -m unittest discover -s tests
+
+      - name: Package the release
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          sh packaging/build.sh "$VERSION" release
+          (cd release && sha256sum -c SHA256SUMS)
+          test -s "release/edx-health-$VERSION.rbicrate"
+
+      - name: Check the packaged app knows its version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/unpacked" && tar -xzf "release/edx-health-$VERSION.tar.gz" -C "$RUNNER_TEMP/unpacked"
+          got=$(RBIHEALTH_DIR="$RUNNER_TEMP/h" "$RUNNER_TEMP/unpacked/bin/edx-health" version)
+          echo "$got"
+          case "$got" in "EDX-HEALTH $VERSION "*) ;; *) echo "Wrong version in the package"; exit 1;; esac
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          cat > notes.md <<NOTES
+          **Install or update**
+
+          - Linux, macOS and Android (Termux): \`curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/installers/install.sh | sh\`
+          - Windows (PowerShell): \`irm https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/installers/install.ps1 | iex\`
+          - Already installed: \`edx-health update\`
+
+          Or download \`edx-health-$VERSION.zip\` (or \`.tar.gz\`), unpack it and run \`bin/edx-health\`.
+          The phone app needs Python 3; the desktop window and commands need Java 21 and [RBIScript](https://script.etworks.xyz/).
+
+          \`edx-health-$VERSION.rbicrate\` is the same app as a self-checking [RBI crate](https://github.com/Edx-X11/rbicrate).
+          Every file's SHA-256 is in \`SHA256SUMS\`.
+
+          NOTES
+          gh release create "v$VERSION" release/* \
+            --title "EDX-HEALTH $VERSION" \
+            --notes-file notes.md \
+            --generate-notes \
+            --target "$GITHUB_SHA" \
+            --latest
+          echo "### Released EDX-HEALTH $VERSION" >> "$GITHUB_STEP_SUMMARY"

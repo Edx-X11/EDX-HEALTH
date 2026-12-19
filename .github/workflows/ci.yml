@@ -1,0 +1,164 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # rbis is one jar: the same file on every system
+      - name: Get RBIScript
+        run: |
+          mkdir -p "$RUNNER_TEMP/rbis"
+          curl -fsSL --retry 3 https://github.com/Edx-X11/RBIScript/releases/latest/download/rbis.jar -o "$RUNNER_TEMP/rbis/rbis.jar"
+          printf '#!/bin/sh\nexec java -jar "%s/rbis/rbis.jar" "$@"\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/rbis/rbis"
+          chmod +x "$RUNNER_TEMP/rbis/rbis"
+          echo "$RUNNER_TEMP/rbis" >> "$GITHUB_PATH"
+          java -jar "$RUNNER_TEMP/rbis/rbis.jar" version
+
+      - name: Check the RBIScript files
+        run: rbis --no-color check src/*.rbis tests/*.rbis
+
+      - name: Check the RBIScript files are laid out by rbis fmt
+        if: runner.os == 'Linux'
+        run: rbis --no-color fmt --check src tests
+
+      - name: Run the RBIScript tests
+        run: rbis --no-color test tests/
+
+      - name: Run the hub and tool tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Run the commands end to end
+        run: |
+          export RBIHEALTH_DIR="$RUNNER_TEMP/health" EDX_HEALTH_DEVICE=ci NO_COLOR=1
+          rbis src/main.rbis version
+          rbis src/main.rbis log steps 4200
+          rbis src/main.rbis med add "Vitamin D3" "2000 IU" 09:00 5
+          rbis src/main.rbis med take "vitamin d3"
+          rbis src/main.rbis cycle Medium Cramps
+          rbis src/main.rbis status
+          rbis src/main.rbis export
+          rbis src/main.rbis backup
+          rbis src/main.rbis screenshot "$RUNNER_TEMP/window.png" Meds
+          test -s "$RUNNER_TEMP/window.png"
+          # the hub reads what the app wrote
+          python server/edx_health_server.py --widget | python -c "import json,sys; w=json.load(sys.stdin); assert w['steps']==4200 and w['meds_due']==[], w; print(w['text'])"
+          if rbis src/main.rbis log heart_rate 999; then echo "an impossible reading was accepted"; exit 1; fi
+
+      - name: Check the services RBIScript would install
+        run: |
+          for system in linux windows macos; do rbis service show src/daemon.rbis --for $system > /dev/null; done
+
+  scripts:
+    name: Scripts, packaging and website
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Get RBIScript
+        run: |
+          mkdir -p "$RUNNER_TEMP/rbis"
+          curl -fsSL --retry 3 https://github.com/Edx-X11/RBIScript/releases/latest/download/rbis.jar -o "$RUNNER_TEMP/rbis/rbis.jar"
+          printf '#!/bin/sh\nexec java -jar "%s/rbis/rbis.jar" "$@"\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/rbis/rbis"
+          chmod +x "$RUNNER_TEMP/rbis/rbis"
+          echo "$RUNNER_TEMP/rbis" >> "$GITHUB_PATH"
+
+      - name: Python compiles on the oldest version supported
+        run: |
+          python -m py_compile server/edx_health_server.py tools/ble_hr.py tools/gadgetbridge_import.py site/build.py site/demo_data.py
+          python - <<'PY'
+          import ast, pathlib
+          for f in ("server/edx_health_server.py", "tools/ble_hr.py", "tools/gadgetbridge_import.py"):
+              ast.parse(pathlib.Path(f).read_text(encoding="utf-8"), feature_version=(3, 8))
+          PY
+
+      - name: Shell scripts parse, and pass shellcheck
+        run: |
+          for f in bin/edx-health installers/install.sh packaging/build.sh site/screenshots.sh widgets/linux/waybar_health.sh widgets/android/termux-shortcuts/*.sh; do sh -n "$f"; done
+          bash -n tools/android_termux.sh
+          shellcheck -S warning bin/edx-health installers/install.sh packaging/build.sh widgets/linux/waybar_health.sh tools/android_termux.sh widgets/android/termux-shortcuts/edx-log.sh
+
+      - name: PowerShell scripts parse
+        shell: pwsh
+        run: |
+          foreach ($file in "bin/edx-health.ps1", "installers/install.ps1") {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$null, [ref]$errors) | Out-Null
+            if ($errors) { $errors | ForEach-Object { Write-Host "$file : $_" }; exit 1 }
+          }
+
+      - name: JavaScript parses
+        run: |
+          node --check server/pwa/app.js
+          node --check server/pwa/sw.js
+          node --check site/static/health.js
+          node -e "JSON.parse(require('fs').readFileSync('server/pwa/manifest.webmanifest'))"
+
+      - name: The Waybar module prints valid JSON, with and without data
+        run: |
+          export EDX_HEALTH_URL=http://127.0.0.1:9 RBIHEALTH_DIR="$RUNNER_TEMP/waybar"
+          sh widgets/linux/waybar_health.sh | python -c "import json,sys; d=json.load(sys.stdin); assert d['class']=='ok', d"
+          python site/demo_data.py "$RBIHEALTH_DIR" > /dev/null
+          sh widgets/linux/waybar_health.sh | python -c "import json,sys; d=json.load(sys.stdin); assert d['class']=='due' and 'Magnesium' in d['tooltip'], d"
+
+      - name: Build the release files and install from them
+        run: |
+          sh packaging/build.sh 0.0.0-ci "$RUNNER_TEMP/dist"
+          (cd "$RUNNER_TEMP/dist" && sha256sum -c SHA256SUMS)
+          test -s "$RUNNER_TEMP/dist/edx-health-0.0.0-ci.rbicrate"
+          (cd "$RUNNER_TEMP/dist" && python -m http.server 8433 >/dev/null 2>&1 &)
+          sleep 1
+          export HOME="$RUNNER_TEMP/home" EDX_HEALTH_DOWNLOAD_BASE=http://127.0.0.1:8433 EDX_HEALTH_NO_RBIS=1
+          mkdir -p "$HOME"
+          sh installers/install.sh
+          "$HOME/.local/bin/edx-health" version | grep -F "0.0.0-ci"
+          "$HOME/.local/bin/edx-health" log water 250
+          "$HOME/.local/bin/edx-health" widget | grep -F '"water_ml": 250'
+          "$HOME/.local/bin/edx-health" update
+          # a download that doesn't match its checksum must be refused
+          echo tampered >> "$RUNNER_TEMP/dist/edx-health.tar.gz"
+          if sh installers/install.sh; then echo "a tampered download was installed"; exit 1; fi
+          "$HOME/.local/bin/edx-health" version | grep -F "0.0.0-ci"
+
+      - name: Build the website (no deploy)
+        run: |
+          pip install --quiet markdown==3.7
+          python site/build.py --out "$RUNNER_TEMP/_site"
+          test -s "$RUNNER_TEMP/_site/index.html"
+          test -s "$RUNNER_TEMP/_site/journal-format.html"

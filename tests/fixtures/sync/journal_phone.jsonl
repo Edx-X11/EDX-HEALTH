@@ -1,0 +1,37 @@
+{"id":"1767614400000_phone_Medium_000022","t":1767614400000,"day":"2026-01-05","device":"phone","kind":"cycle","key":"Medium","val":0,"unit":"Steady","note":"Cramps"}
+{"id":"1767700800000_phone_Medium_000023","t":1767700800000,"day":"2026-01-06","device":"phone","kind":"cycle","key":"Medium","val":0,"unit":"Steady","note":"Cramps"}
+{"id":"1767787200000_phone_Medium_000024","t":1767787200000,"day":"2026-01-07","device":"phone","kind":"cycle","key":"Medium","val":0,"unit":"Steady","note":"Cramps"}
+this line is not JSON
+{"id":"1767873600000_phone_Medium_000025","t":1767873600000,"day":"2026-01-08","device":"phone","kind":"cycle","key":"Medium","val":0,"unit":"Steady","note":"Cramps"}
+{"id":"1768910400000_phone_Spotting_000026","t":1768910400000,"day":"2026-01-20","device":"phone","kind":"cycle","key":"Spotting","val":0,"unit":"","note":""}
+{"id":"1770120000000_phone_Heavy_000027","t":1770120000000,"day":"2026-02-03","device":"phone","kind":"cycle","key":"Heavy","val":0,"unit":"","note":""}
+
+{"id":"1770206400000_phone_Medium_000028","t":1770206400000,"day":"2026-02-04","device":"phone","kind":"cycle","key":"Medium","val":0,"unit":"","note":""}
+{"id":"no-day","kind":"metric","key":"steps","val":50000}
+{"id":"1770292800000_phone_Light_000029","t":1770292800000,"day":"2026-02-05","device":"phone","kind":"cycle","key":"Light","val":0,"unit":"","note":""}
+{"id":"1772614800000_phone_Light_000030","t":1772614800000,"day":"2026-03-04","device":"phone","kind":"cycle","key":"Light","val":0,"unit":"","note":""}
+{"id":"1772654400000_phone_Heavy_000031","t":1772654400000,"day":"2026-03-04","device":"phone","kind":"cycle","key":"Heavy","val":0,"unit":"Fatigued","note":"Headache"}
+{"id":"1772712000000_phone_Medium_000032","t":1772712000000,"day":"2026-03-05","device":"phone","kind":"cycle","key":"Medium","val":0,"unit":"","note":""}
+{"id":"1773572400000_phone_steps_shared","t":1773572400000,"day":"2026-03-15","device":"phone","kind":"metric","key":"steps","val":1000,"unit":"steps","note":""}
+{"id":"1773576000000_Garmin_steps_000033","t":1773576000000,"day":"2026-03-15","device":"Garmin","kind":"metric","key":"steps","val":2300,"unit":"steps","note":""}
+{"id":"1773576000000_Garmin_calories_000034","t":1773576000000,"day":"2026-03-15","device":"Garmin","kind":"metric","key":"calories","val":180,"unit":"kcal","note":""}
+{"id":"1773576000000_Garmin_exercise_000035","t":1773576000000,"day":"2026-03-15","device":"Garmin","kind":"metric","key":"exercise","val":25,"unit":"min","note":""}
+{"id":"1773576000000_Garmin_stand_000036","t":1773576000000,"day":"2026-03-15","device":"Garmin","kind":"metric","key":"stand","val":6,"unit":"hr","note":""}
+{"id":"1773576060000_Garmin_heart_rate_000037","t":1773576060000,"day":"2026-03-15","device":"Garmin","kind":"metric","key":"heart_rate","val":61,"unit":"bpm","note":""}
+{"id":"1773576120000_Garmin_heart_rate_000038","t":1773576120000,"day":"2026-03-15","device":"Garmin","kind":"metric","key":"heart_rate","val":64,"unit":"bpm","note":""}
+{"id":"1773576180000_Garmin_heart_rate_000039","t":1773576180000,"day":"2026-03-15","device":"Garmin","kind":"metric","key":"heart_rate","val":70,"unit":"bpm","note":""}
+{"id":"1773576240000_Garmin_heart_rate_000040","t":1773576240000,"day":"2026-03-15","device":"Garmin","kind":"metric","key":"heart_rate","val":88,"unit":"bpm","note":""}
+{"id":"1773576300000_Garmin_heart_rate_000041","t":1773576300000,"day":"2026-03-15","device":"Garmin","kind":"metric","key":"heart_rate","val":120,"unit":"bpm","note":""}
+{"id":"1773576360000_Garmin_heart_rate_000042","t":1773576360000,"day":"2026-03-15","device":"Garmin","kind":"metric","key":"heart_rate","val":95,"unit":"bpm","note":""}
+{"id":"1773576420000_Garmin_heart_rate_000043","t":1773576420000,"day":"2026-03-15","device":"Garmin","kind":"metric","key":"heart_rate","val":72,"unit":"bpm","note":""}
+{"id":"1773576480000_Garmin_heart_rate_000044","t":1773576480000,"day":"2026-03-15","device":"Garmin","kind":"metric","key":"heart_rate","val":66,"unit":"bpm","note":""}
+{"id":"1773579600000_phone_spo2_000045","t":1773579600000,"day":"2026-03-15","device":"phone","kind":"metric","key":"spo2","val":98,"unit":"%","note":""}
+{"id":"1773579660000_phone_bp_sys_000046","t":1773579660000,"day":"2026-03-15","device":"phone","kind":"metric","key":"bp_sys","val":118,"unit":"mmHg","note":""}
+{"id":"1773579720000_phone_bp_dia_000047","t":1773579720000,"day":"2026-03-15","device":"phone","kind":"metric","key":"bp_dia","val":76,"unit":"mmHg","note":""}
+{"id":"1773558000000_phone_sleep_000048","t":1773558000000,"day":"2026-03-15","device":"phone","kind":"metric","key":"sleep","val":7.5,"unit":"hr","note":""}
+{"id":"1773561600000_phone_caffeine_000049","t":1773561600000,"day":"2026-03-15","device":"phone","kind":"metric","key":"caffeine","val":80,"unit":"mg","note":""}
+{"id":"1773579600000_phone_protein_000050","t":1773579600000,"day":"2026-03-15","device":"phone","kind":"metric","key":"protein","val":25,"unit":"g","note":""}
+{"id":"1773576000000_phone_something_000051","t":1773576000000,"day":"2026-03-15","device":"phone","kind":"future_kind","key":"something","val":1,"unit":"","note":""}
+{"id":"1773576000000_phone_unknown_metric_000052","t":1773576000000,"day":"2026-03-15","device":"phone","kind":"metric","key":"unknown_metric","val":5,"unit":"","note":""}
+{"id":"1773576000000_phone_Not_A_Med_000053","t":1773576000000,"day":"2026-03-15","device":"phone","kind":"med_take","key":"Not A Med","val":1,"unit":"","note":""}
+{"id":"half-written","t":17735
