@@ -1,0 +1,4 @@
+// EDX-HEALTH for Android: one small app in two editions (see app/build.gradle). No libraries: plain Android only.
+plugins {
+    id "com.android.application" version "8.5.2" apply false
+}

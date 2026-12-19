@@ -115,10 +115,31 @@
         </form>
         <p id="devices" class="note"></p>
       </details>
+      <details id="app-settings" hidden>
+        <summary>This app and your hub</summary>
+        <p id="app-about" class="note"></p>
+        <form id="hub-form" class="stack">
+          <label>Hub address (paste what <code>edx-health url</code> prints on your computer)
+            <input id="hub-address" type="url" inputmode="url" autocomplete="off" placeholder="http://192.168.1.20:8420/?token=…"></label>
+          <div class="row">
+            <button type="submit">Save</button>
+            <button type="button" id="hub-forget" class="quiet">Forget the hub</button>
+          </div>
+        </form>
+        <div id="folder-tools" hidden>
+          <p class="note">Journals are kept in: <b id="folder-label"></b></p>
+          <div class="row">
+            <button type="button" id="folder-choose" class="quiet">Choose a sync folder</button>
+            <button type="button" id="folder-private" class="quiet">Keep them private to this app</button>
+          </div>
+          <p class="note">Choose a folder that a file-sync app shares with your other devices' <code>RBIHealth/sync</code> folders, and they all merge.</p>
+        </div>
+      </details>
       <p><a id="export-link" class="button" href="api/export/edx-quill" download>Download a report for EDX Quill</a></p>
       <p class="note">Watches and automations post JSON to <code>/api/watch</code>, <code>/api/ingest/apple</code>, <code>/api/ingest/android</code> or <code>/api/live/bpm</code> on this address.</p>
     </section>
   </main>
+  <script src="engine.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

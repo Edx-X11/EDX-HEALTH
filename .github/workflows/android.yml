@@ -1,0 +1,88 @@
+name: Android
+
+# Builds the Android app's two editions and runs them on an emulator: each must start, and the Full edition must
+# turn a tap into a line in the phone's journal and read it back after a restart.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'android/**'
+      - 'server/pwa/**'
+      - 'packaging/android.sh'
+      - 'tests/android_smoke.sh'
+      - '.github/workflows/android.yml'
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'server/pwa/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: The JavaScript journal engine agrees with the other two
+        run: node tests/test_engine.js
+
+      - name: Build both editions, the way a release does
+        env:
+          EDX_BUILD_APK: '1'
+        run: |
+          sh packaging/build.sh 0.0.0-ci "$RUNNER_TEMP/apk"
+          (cd "$RUNNER_TEMP/apk" && sha256sum -c SHA256SUMS && grep -F edx-health-full-0.0.0-ci.apk SHA256SUMS)
+
+      - name: Check what's inside them
+        run: |
+          for edition in lite full; do
+            unzip -l "$RUNNER_TEMP/apk/edx-health-$edition.apk" > "$RUNNER_TEMP/$edition.txt"
+            for file in assets/index.html assets/app.js assets/engine.js assets/app.css classes.dex; do
+              grep -qF "$file" "$RUNNER_TEMP/$edition.txt" || { echo "$file is missing from the $edition APK"; exit 1; }
+            done
+          done
+          aapt="$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)"
+          "$aapt" dump badging "$RUNNER_TEMP/apk/edx-health-lite.apk" | grep -F "package: name='xyz.etworks.edxhealth.lite' versionCode='1' versionName='0.0.0-ci'"
+          "$aapt" dump badging "$RUNNER_TEMP/apk/edx-health-full.apk" | grep -F "package: name='xyz.etworks.edxhealth' versionCode='1' versionName='0.0.0-ci'"
+
+      - name: Let the emulator use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run both editions on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: sh tests/android_smoke.sh "$RUNNER_TEMP/apk" "$RUNNER_TEMP/shots"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android
+          path: |
+            ${{ runner.temp }}/apk/edx-health-lite.apk
+            ${{ runner.temp }}/apk/edx-health-full.apk
+            ${{ runner.temp }}/shots
+          if-no-files-found: warn

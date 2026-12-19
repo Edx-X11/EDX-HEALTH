@@ -44,6 +44,11 @@ A flat summary for widgets:
  "text": "4500 steps · 66 bpm · 1 med(s) due"}
 ```
 
+### `GET /api/events`
+
+`{"ok": true, "device": "...", "events": [...]}`: every [[journal event|Journal-Format]] the hub knows of, oldest
+first. The Android app's Full edition uses this, with `POST /api/batch`, to trade whatever events each side lacks.
+
 ### `GET /api/export/edx-quill`
 
 Writes today's report to `~/RBIHealth/backups` and sends it as a download (an EDX Quill JSON document). The
@@ -89,5 +94,5 @@ a batch can be sent again safely. The answer is `{"ok": true, "added": N, "refus
 
 ## The app's own files
 
-`/`, `/app.js`, `/app.css`, `/sw.js`, `/manifest.webmanifest`, `/icon.svg`, `/icon-192.png`, `/icon-512.png`.
+`/`, `/app.js`, `/engine.js`, `/app.css`, `/sw.js`, `/manifest.webmanifest`, `/icon.svg`, `/icon-192.png`, `/icon-512.png`.
 Nothing else on disk is served.

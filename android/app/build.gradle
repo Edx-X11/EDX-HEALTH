@@ -1,0 +1,81 @@
+plugins {
+    id "com.android.application"
+}
+
+// The version comes from the build: gradle -PappVersion=0.1.42 -PappBuild=42 (CI passes the release's).
+def appVersion = (project.findProperty("appVersion") ?: "0.0.0-dev").toString()
+def appBuild = (project.findProperty("appBuild") ?: "1").toString().toInteger()
+
+// A release is signed with your own key when these are set (see wiki/Android-App.md); otherwise with the build
+// machine's throwaway debug key, which installs fine but can't update an app signed by a different machine.
+def keystoreFile = System.getenv("EDX_KEYSTORE_FILE")
+def ownKey = keystoreFile != null && !keystoreFile.isEmpty() && file(keystoreFile).exists()
+
+android {
+    namespace "xyz.etworks.edxhealth"
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "xyz.etworks.edxhealth"
+        minSdk 24
+        targetSdk 34
+        versionCode appBuild
+        versionName appVersion
+    }
+
+    // Lite: a companion to the hub on your computer. Full: the journal lives on the phone and needs no hub.
+    // They have different ids, so both can be installed side by side.
+    flavorDimensions "edition"
+    productFlavors {
+        lite {
+            dimension "edition"
+            applicationIdSuffix ".lite"
+            buildConfigField "String", "EDITION", '"lite"'
+            resValue "string", "app_name", "EDX-HEALTH Lite"
+        }
+        full {
+            dimension "edition"
+            buildConfigField "String", "EDITION", '"full"'
+            resValue "string", "app_name", "EDX-HEALTH"
+        }
+    }
+
+    signingConfigs {
+        own {
+            if (ownKey) {
+                storeFile file(keystoreFile)
+                storePassword System.getenv("EDX_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("EDX_KEY_ALIAS")
+                keyPassword System.getenv("EDX_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig ownKey ? signingConfigs.own : signingConfigs.debug
+        }
+    }
+
+    // the phone app's own files (the same ones the hub serves) go into the APK as they are
+    sourceSets {
+        main {
+            assets.srcDirs = ["../../server/pwa"]
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}

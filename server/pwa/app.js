@@ -93,43 +93,123 @@ function applyLocally(ev) {
   store(STATE_KEY, state);
 }
 
+// ---- where taps go ---------------------------------------------------------------------------------------------------
+// web:  this page was served by the hub, and talks to it with fetch.
+// lite: the Android app, as a companion to a hub: the same, through the app (a page inside an app can't fetch a hub).
+// full: the Android app working by itself: taps go into this phone's own journal file, and the state is worked out
+//       here by engine.js. A hub is optional; when one is set, the two trade whatever events the other lacks.
+const native = window.EdxNative || null;
+const edition = native ? native.edition() : "web";
+const HUB_KEY = "edx_hub";
+let hub = stored(HUB_KEY, { url: "", token: "" });
+let hubState = "none";              // full edition: none | ok | unreachable
+let lastHubSync = 0;
+if (native && !stored(DEVICE_KEY, "")) device = native.deviceName() || "Phone";
+
+const waiting = {};
+let requestId = 0;
+window.edxNativeReply = (id, status, text) => { const done = waiting[id]; delete waiting[id]; if (done) done({ status, text }); };
+
+// One call to the hub: {status, data}. status 0 means it couldn't be reached.
+async function hubCall(method, path, body) {
+  if (!native) {
+    const res = await fetch(path, body === undefined ? {} : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return { status: res.status, data: res.ok ? await res.json() : null };
+  }
+  if (!hub.url) return { status: 0, data: null };
+  const reply = await new Promise((resolve) => {
+    const id = String(++requestId);
+    waiting[id] = resolve;
+    native.request(id, method, hub.url + "/" + path, hub.token, body === undefined ? "" : JSON.stringify(body));
+  });
+  let data = null;
+  try { data = reply.status >= 200 && reply.status < 300 ? JSON.parse(reply.text) : null; } catch (e) { data = null; }
+  return { status: data === null && reply.status >= 200 && reply.status < 300 ? 0 : reply.status, data };
+}
+
+const TOKEN_HELP = "This hub needs its token. Open the address from “edx-health url” again.";
+
+// web and lite: send the queue to the hub, then take the hub's state
+async function syncThroughHub() {
+  if (native && !hub.url) { online = false; return; }
+  if (queue.length) {
+    const sending = queue.slice(0, 500);
+    const res = await hubCall("POST", "api/batch", { events: sending });
+    if (res.status === 401) { say(TOKEN_HELP, true); online = true; return; }
+    if (!res.data) throw new Error("hub said " + res.status);
+    const sent = new Set(sending.map((e) => e.id));
+    queue = queue.filter((e) => !sent.has(e.id));
+    store(QUEUE_KEY, queue);
+    if (res.data.refused && res.data.refused.length) say("Not saved: " + res.data.refused[0], true);
+  }
+  const res = await hubCall("GET", "api/state");
+  if (res.status === 401) { say(TOKEN_HELP, true); online = true; return; }
+  if (!res.data) throw new Error("hub said " + res.status);
+  state = res.data.state;
+  cycleText = res.data.cycle_text || "";
+  store(STATE_KEY, state);
+  for (const ev of queue) applyLocally(ev);
+  online = true;
+}
+
+// full: write the queue to this phone's journal and work the state out here
+function saveOnThisPhone() {
+  if (queue.length) {
+    const good = queue.filter((e) => EdxEngine.problem(e.kind, e.key, e.val) === null);
+    const bad = queue.find((e) => !good.includes(e));
+    if (bad) say("Not saved: " + EdxEngine.problem(bad.kind, bad.key, bad.val), true);
+    if (good.length && !native.append(device, good.map((e) => JSON.stringify(e)).join("\n") + "\n")) throw new Error("the journal couldn't be written");
+    queue = [];
+    store(QUEUE_KEY, queue);
+  }
+  state = EdxEngine.load(native.readJournals(), localDay());
+  cycleText = EdxEngine.describeCycle(state);
+  online = true;
+}
+
+// full, with a hub: give the hub the events it lacks and take the ones this phone lacks
+async function tradeWithHub() {
+  if (!hub.url) { hubState = "none"; return; }
+  const res = await hubCall("GET", "api/events");
+  if (res.status === 401) { say(TOKEN_HELP, true); hubState = "unreachable"; return; }
+  if (!res.data || !Array.isArray(res.data.events)) { hubState = "unreachable"; return; }
+  const mine = EdxEngine.parseJournals(native.readJournals());
+  const have = new Set(mine.map((e) => e.id));
+  const theirs = new Set(res.data.events.map((e) => e.id));
+  const incoming = res.data.events.filter((e) => typeof e.id === "string" && !have.has(e.id) && EdxEngine.parseEvent(e));
+  if (incoming.length) native.append("hub_copy_on_" + device, incoming.map((e) => JSON.stringify(e)).join("\n") + "\n");
+  const outgoing = mine.filter((e) => !theirs.has(e.id));
+  for (let i = 0; i < outgoing.length; i += 1000) {
+    const sent = await hubCall("POST", "api/batch", { events: outgoing.slice(i, i + 1000) });
+    if (!sent.data) { hubState = "unreachable"; return; }
+  }
+  hubState = "ok";
+  lastHubSync = Date.now();
+  if (incoming.length) saveOnThisPhone();
+}
+
 let flushing = false;
 let flushAgain = false;
-async function flush() {
+async function flush(force) {
   if (flushing) { flushAgain = true; return; }    // something was tapped mid-sync: go round once more afterwards
   flushing = true;
   flushAgain = false;
-  const waiting = queue.length;
-  let refused = false;
+  const before = queue.length;
   try {
-    if (queue.length) {
-      const sending = queue.slice(0, 500);
-      const res = await fetch("api/batch", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ events: sending }) });
-      if (res.status === 401) { refused = true; say("This hub needs its token. Open the address from “edx-health url” again.", true); return; }
-      if (!res.ok) throw new Error("hub said " + res.status);
-      const answer = await res.json();
-      const sent = new Set(sending.map((e) => e.id));
-      queue = queue.filter((e) => !sent.has(e.id));
-      store(QUEUE_KEY, queue);
-      if (answer.refused && answer.refused.length) say("Not saved: " + answer.refused[0], true);
+    if (edition === "full") {
+      saveOnThisPhone();
+      render();
+      if (force === true || Date.now() - lastHubSync > 5 * 60 * 1000) await tradeWithHub();
+    } else {
+      await syncThroughHub();
     }
-    const res = await fetch("api/state");
-    if (res.status === 401) { refused = true; say("This hub needs its token. Open the address from “edx-health url” again.", true); return; }
-    if (!res.ok) throw new Error("hub said " + res.status);
-    const data = await res.json();
-    state = data.state;
-    cycleText = data.cycle_text || "";
-    store(STATE_KEY, state);
-    for (const ev of queue) applyLocally(ev);
-    online = true;
   } catch (e) {
-    online = false;
+    if (edition === "full") say("Couldn't save on this phone: " + e.message, true); else online = false;
   } finally {
     flushing = false;
     render();
     // go again for a tap made during this sync, or when more than one batch was waiting
-    if (online && !refused && queue.length && (flushAgain || queue.length < waiting)) flush();
+    if (online && queue.length && (flushAgain || queue.length < before)) flush();
   }
 }
 
@@ -150,6 +230,12 @@ function render() {
   const badge = $("badge");
   badge.className = "badge" + (online ? (queue.length ? " queued" : "") : " offline");
   badge.textContent = online ? (queue.length ? `Syncing ${queue.length}` : "Synced") : (queue.length ? `Offline · ${queue.length} queued` : "Offline");
+  if (edition === "full") {
+    badge.className = "badge" + (hubState === "unreachable" ? " queued" : "");
+    badge.textContent = hubState === "ok" ? "Saved · hub synced" : hubState === "unreachable" ? "Saved · hub out of reach" : "Saved on this phone";
+  } else if (native && !hub.url) {
+    badge.textContent = queue.length ? `No hub yet · ${queue.length} queued` : "No hub yet";
+  }
   if (!state) return;
 
   $("today-date").textContent = state.today;
@@ -228,7 +314,8 @@ function setUp() {
     say(`Logged ${flow.toLowerCase()} for ${$("cycle-day").value || "today"}.`);
   } }, flow)));
   $("device-name").value = device;
-  $("badge").addEventListener("click", flush);
+  $("badge").addEventListener("click", () => flush(true));
+  if (native) setUpApp();
 
   $("reading-form").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -272,12 +359,49 @@ function setUp() {
   });
   for (const input of document.querySelectorAll("[data-id], [data-goal]")) input.addEventListener("input", () => { input.dataset.dirty = "1"; });
 
-  window.addEventListener("online", flush);
+  window.addEventListener("online", () => flush());
   document.addEventListener("visibilitychange", () => { if (!document.hidden) flush(); });
   setInterval(() => { if (!document.hidden) flush(); }, 15000);
   if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
   render();
   flush();
+}
+
+// The Android app's own settings: which hub (if any), and for the Full edition where the journals are kept.
+function setUpApp() {
+  $("app-settings").hidden = false;
+  $("export-link").parentElement.hidden = true;        // the report is made by the hub or the desktop app
+  $("app-about").textContent = edition === "full"
+    ? "Full edition: everything is saved in this phone's own journal and works with no hub. A hub is optional: with one set, the two trade whatever the other is missing."
+    : "Lite edition: a companion to the hub on your computer. Taps wait on this phone until the hub has them.";
+  const showHub = () => { $("hub-address").value = hub.url ? hub.url + "/" + (hub.token ? "?token=" + hub.token : "") : ""; };
+  showHub();
+  $("hub-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const m = $("hub-address").value.trim().match(/^(https?:\/\/[^\/?#\s]+)[^?#\s]*(?:\?(?:.*&)?token=([A-Za-z0-9_-]+))?/);
+    if (!m) { say("That doesn't look like a hub address. It starts with http:// and usually ends with ?token=…", true); return; }
+    hub = { url: m[1], token: m[2] || "" };
+    store(HUB_KEY, hub);
+    showHub();
+    lastHubSync = 0;
+    say("Hub saved.");
+    flush(true);
+  });
+  $("hub-forget").addEventListener("click", () => {
+    hub = { url: "", token: "" };
+    store(HUB_KEY, hub);
+    hubState = "none";
+    showHub();
+    say("This app no longer talks to a hub.");
+    render();
+  });
+  if (edition !== "full") return;
+  $("folder-tools").hidden = false;
+  const showFolder = () => { $("folder-label").textContent = native.folderLabel(); };
+  showFolder();
+  window.edxNativeFolder = (ok) => { showFolder(); say(ok ? "Journals are now kept in that folder." : "The folder wasn't changed."); flush(); };
+  $("folder-choose").addEventListener("click", () => native.chooseFolder());
+  $("folder-private").addEventListener("click", () => { native.useAppFolder(); showFolder(); flush(); });
 }
 
 setUp();

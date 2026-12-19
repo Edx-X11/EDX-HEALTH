@@ -36,7 +36,7 @@ itself, use `edx-health serve --local`.
   traffic, including the token. On a network you don't control, use [Tailscale](https://tailscale.com/)
   (encrypted between your devices) and Tailscale Serve for HTTPS, or `--local`. Don't put the hub on the open
   internet.
-- **Only its own files.** The hub serves the phone app's eight files and the API; no other file can be requested.
+- **Only its own files.** The hub serves the phone app's own nine files and the API; no other file can be requested.
 
 ## The phone app
 

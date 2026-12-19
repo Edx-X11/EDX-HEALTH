@@ -55,6 +55,9 @@ jobs:
       - name: Run the hub and tool tests
         run: python -m unittest discover -s tests -v
 
+      - name: Run the JavaScript engine tests
+        run: node tests/test_engine.js
+
       - name: Run the commands end to end
         run: |
           export RBIHEALTH_DIR="$RUNNER_TEMP/health" EDX_HEALTH_DEVICE=ci NO_COLOR=1
@@ -110,9 +113,9 @@ jobs:
 
       - name: Shell scripts parse, and pass shellcheck
         run: |
-          for f in bin/edx-health installers/install.sh packaging/build.sh site/screenshots.sh widgets/linux/waybar_health.sh widgets/android/termux-shortcuts/*.sh; do sh -n "$f"; done
+          for f in bin/edx-health installers/install.sh packaging/build.sh packaging/android.sh tests/android_smoke.sh site/screenshots.sh widgets/linux/waybar_health.sh widgets/android/termux-shortcuts/*.sh; do sh -n "$f"; done
           bash -n tools/android_termux.sh
-          shellcheck -S warning bin/edx-health installers/install.sh packaging/build.sh widgets/linux/waybar_health.sh tools/android_termux.sh widgets/android/termux-shortcuts/edx-log.sh
+          shellcheck -S warning bin/edx-health installers/install.sh packaging/build.sh packaging/android.sh tests/android_smoke.sh widgets/linux/waybar_health.sh tools/android_termux.sh widgets/android/termux-shortcuts/edx-log.sh
 
       - name: PowerShell scripts parse
         shell: pwsh
@@ -126,6 +129,7 @@ jobs:
       - name: JavaScript parses
         run: |
           node --check server/pwa/app.js
+          node --check server/pwa/engine.js
           node --check server/pwa/sw.js
           node --check site/static/health.js
           node -e "JSON.parse(require('fs').readFileSync('server/pwa/manifest.webmanifest'))"

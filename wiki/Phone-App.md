@@ -61,6 +61,9 @@ tailscale serve --bg 8420
 Then open `https://<computer>.<your-tailnet>.ts.net/?token=…` on the phone (the token is the one in
 `edx-health url`). This also works away from home, since Tailscale connects your devices wherever they are.
 
+**The Android app.** [[The Android app|Android-App]] opens with no connection whatever the hub's address is, and
+its Full edition doesn't need a hub at all.
+
 **The hub on the phone itself**: in Termux, `pkg install python`, install EDX-HEALTH, run `edx-health serve` and
 open `http://localhost:8420`. The phone then keeps its own journal, which [[syncs|Sync-Between-Devices]] with your
 other devices.

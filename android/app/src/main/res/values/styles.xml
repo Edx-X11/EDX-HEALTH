@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="rose_night">#160c12</color>
+    <style name="EdxRose" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/rose_night</item>
+        <item name="android:statusBarColor">@color/rose_night</item>
+        <item name="android:navigationBarColor">@color/rose_night</item>
+    </style>
+</resources>

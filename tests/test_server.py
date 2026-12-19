@@ -151,7 +151,7 @@ class HttpTests(TempHome):
         return status, payload, hdrs
 
     def test_the_app_and_its_files_are_served(self):
-        for path, kind in (("/", "text/html"), ("/app.js", "text/javascript"), ("/app.css", "text/css"),
+        for path, kind in (("/", "text/html"), ("/app.js", "text/javascript"), ("/engine.js", "text/javascript"), ("/app.css", "text/css"),
                            ("/sw.js", "text/javascript"), ("/manifest.webmanifest", "application/manifest+json"),
                            ("/icon.svg", "image/svg+xml"), ("/icon-192.png", "image/png"), ("/icon-512.png", "image/png")):
             status, payload, headers = self.call(path)
@@ -194,6 +194,20 @@ class HttpTests(TempHome):
         w = self.call("/api/widget")[1]
         self.assertEqual((w["steps"], w["steps_pct"], w["bpm"], w["meds_due"]), (4900, 49, 72, []))
         self.assertIn("4900 steps", w["text"])
+
+    def test_every_event_can_be_fetched_and_sent_back_without_doubling(self):
+        self.call("/api/watch", {"source": "Garmin", "steps": 4000, "bpm": 64})
+        status, answer, _ = self.call("/api/events")
+        self.assertEqual((status, len(answer["events"]), answer["device"]), (200, 2, "testbox"))
+        self.assertEqual({e["key"] for e in answer["events"]}, {"steps", "heart_rate"})
+        # a phone that already has them sends them straight back: nothing is added
+        self.assertEqual(self.call("/api/batch", {"events": answer["events"]})[1]["added"], 0)
+        # and one made on the phone keeps its id, time, day and device when the hub takes it
+        mine = {"id": "1773572400000_Pixel_water_abc123", "t": 1773572400000, "day": "2026-03-15", "device": "Pixel",
+                "kind": "metric", "key": "water", "val": 250, "unit": "ml", "note": ""}
+        self.assertEqual(self.call("/api/batch", {"events": [mine]})[1]["added"], 1)
+        self.assertIn(mine, self.call("/api/events")[1]["events"])
+        self.assertEqual(self.call("/api/events", headers={"X-Forwarded-For": "203.0.113.9"})[0], 401)
 
     def test_posts_must_be_json(self):
         status, answer, _ = self.call("/api/watch", raw=b"steps=5000", headers={"Content-Type": "application/x-www-form-urlencoded"})
