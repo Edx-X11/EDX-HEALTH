@@ -33,7 +33,8 @@ run_edition() {
   wait_for_text "EDX-HEALTH"
   wait_for_text "$expect"
   adb exec-out screencap -p > "$SHOTS/android-$edition.png"
-  if adb logcat -d | grep -F "FATAL EXCEPTION" -A 12; then echo "The $edition edition crashed." >&2; return 1; fi
+  # a crash of the app itself names its process (the screen reader used above has crashes of its own to ignore)
+  if adb logcat -d | grep -F -B 2 -A 14 "Process: $package,"; then echo "The $edition edition crashed." >&2; return 1; fi
   adb shell pidof "$package" >/dev/null || { echo "The $edition edition isn't running." >&2; return 1; }
   echo "ok  $edition starts and shows \"$expect\""
 }
