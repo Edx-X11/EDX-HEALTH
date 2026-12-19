@@ -3,6 +3,7 @@
 - [[Home]]
 - [[Getting started|Getting-Started]]
 - [[The phone app|Phone-App]]
+- [[The Android app|Android-App]]
 - [[Watches and imports|Watches-and-Imports]]
 - [[Sync between devices|Sync-Between-Devices]]
 

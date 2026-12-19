@@ -1,8 +1,8 @@
 // EDX-HEALTH service worker: keeps the app's own files so it opens with no connection.
 // Browsers only run service workers on https:// or localhost, so over plain http:// on your network the page
 // still queues taps while it's open, but can't be opened from nothing while the hub is unreachable.
-const CACHE = "edx-health-shell-v1";
-const SHELL = ["./", "app.css", "app.js", "manifest.webmanifest", "icon.svg", "icon-192.png"];
+const CACHE = "edx-health-shell-v2";
+const SHELL = ["./", "app.css", "app.js", "engine.js", "manifest.webmanifest", "icon.svg", "icon-192.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

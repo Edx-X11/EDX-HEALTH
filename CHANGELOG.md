@@ -21,5 +21,8 @@ The first version.
 - **Tools**: Bluetooth LE heart-rate streaming, an Android (Termux) step counter.
 - **EDX Quill reports** as `.quill.json` and `quill-doc` `.rbicrate`, and `.rbicrate` backups.
 - **Widgets**: Waybar, Rainmeter, Scriptable, KWGT and Termux:Widget.
+- **Android app** in two editions, built onto every release: Full keeps its own journal on the phone (in a
+  folder you can sync) and can trade events with a hub; Lite is a companion to the hub. The journal rules run on
+  the phone in JavaScript, held to the same fixture as the other two implementations.
 - **Installers** for Linux, macOS, Android (Termux) and Windows that check each download's SHA-256, and
   `edx-health update`.

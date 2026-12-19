@@ -32,7 +32,7 @@ Check the hub is running, on the computer: `curl http://localhost:8420/api/statu
 tap the badge to try straight away.
 
 **The app won't open when I'm away.** Over plain `http://` a browser can't open the page without reaching the
-hub. See [[the phone app|Phone-App]] for the two ways around that (Tailscale Serve, or the hub on the phone).
+hub. See [[the phone app|Phone-App]] for the ways around that (the Android app, Tailscale Serve, or the hub on the phone).
 
 **Port 8420 is taken.** `edx-health serve --port 8421` (and use that port in addresses), or stop the other copy:
 `edx-health services status`.

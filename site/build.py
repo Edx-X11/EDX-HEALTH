@@ -29,6 +29,7 @@ DEFAULT_URL = "https://edx-x11.github.io/EDX-HEALTH/"
 GUIDE = [
     ("Getting-Started", "getting-started.html", "Getting started", "Start"),
     ("Phone-App", "phone-app.html", "The phone app", "Start"),
+    ("Android-App", "android.html", "The Android app", "Start"),
     ("Watches-and-Imports", "watches.html", "Watches and imports", "Start"),
     ("Sync-Between-Devices", "sync.html", "Sync between devices", "Start"),
     ("Cycle-Tracking", "cycle.html", "Cycle tracking", "Tracking"),
@@ -84,7 +85,7 @@ def render_markdown(text: str) -> str:
 
 def page(site_url: str, title: str, body: str, current: str, description: str) -> str:
     nav = [("index.html", "Home"), ("getting-started.html", "Get started"), ("phone-app.html", "Phone app"),
-           ("watches.html", "Watches"), ("docs.html", "Docs"), (f"https://github.com/{REPO}", "GitHub")]
+           ("android.html", "Android"), ("watches.html", "Watches"), ("docs.html", "Docs"), (f"https://github.com/{REPO}", "GitHub")]
     links = "".join(f'<a href="{href}"{" aria-current=\"page\"" if href == current else ""}>{label}</a>' for href, label in nav)
     full_title = "EDX-HEALTH: health tracking that stays on your devices" if current == "index.html" else f"{title} · EDX-HEALTH"
     canonical = site_url + ("" if current == "index.html" else current)
@@ -141,6 +142,7 @@ FEATURES = [
     ("Yours, on your devices", "No account and no cloud. Your data is a folder of plain text files you can read, back up and sync however you like."),
     ("Journals that merge", "Each device appends to its own journal. Copy the files between devices in any order and every device shows the same day, with nothing counted twice."),
     ("A phone app that waits", "Taps are kept on the phone until the hub has them, so logging works when your computer is asleep or you're out."),
+    ("An Android app, two ways", "Full keeps its own journal on the phone and needs nothing else. Lite is a companion to the hub on your computer."),
     ("Watches without their clouds", "Apple Health exports, Gadgetbridge databases, Bluetooth heart-rate sensors, CSV files and simple JSON webhooks."),
     ("Cycle tracking you can check", "Cycle day, average length and phase are worked out from the days you logged, by rules written down on one page."),
     ("Medications and supply", "A daily tick for each one, doses left, low-supply warnings and reminders when a time has passed."),

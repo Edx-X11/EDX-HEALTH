@@ -15,6 +15,7 @@ EDX-HEALTH has three parts that share that folder:
 
 - [[Getting Started|Getting-Started]]: install it and log your first day
 - [[The phone app|Phone-App]]: use it from your phone, including away from home
+- [[The Android app|Android-App]]: an APK in two editions, Full (works by itself) and Lite (a companion to the hub)
 - [[Watches and imports|Watches-and-Imports]]: Apple Watch, Garmin, Mi Band, chest straps, Apple Health exports
 - [[Sync between devices|Sync-Between-Devices]]: how journals merge without conflicts
 

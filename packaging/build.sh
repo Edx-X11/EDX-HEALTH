@@ -3,6 +3,7 @@
 #   edx-health-<version>.tar.gz / .zip / .rbicrate   the app
 #   edx-health.tar.gz / edx-health.zip               the same, under names the installers can always find
 #   install.sh / install.ps1                         the installers
+#   edx-health-lite-<version>.apk / -full-           the Android app (with EDX_BUILD_APK=1; see packaging/android.sh)
 #   SHA256SUMS                                       checked by the installers before anything is unpacked
 # The .rbicrate needs rbis on PATH (or RBIS="java -jar rbis.jar"); it's left out with a note when rbis isn't there.
 set -eu
@@ -39,6 +40,10 @@ if $RBIS version >/dev/null 2>&1; then
   $RBIS -e 'let r = crate.verify(path(env.get("CRATE"))); if !r.ok { print(r.problems); exit(1) }' >/dev/null || { echo "The crate didn't verify." >&2; exit 1; }
 else
   echo "rbis isn't on PATH: no .rbicrate was made." >&2
+fi
+
+if [ "${EDX_BUILD_APK:-0}" = "1" ]; then
+  sh "$ROOT/packaging/android.sh" "$VERSION" "${EDX_BUILD_NUMBER:-1}" "$OUT" >/dev/null
 fi
 
 (cd "$OUT" && { sha256sum -- * 2>/dev/null || shasum -a 256 -- *; } > "$STAGE/SHA256SUMS" && mv "$STAGE/SHA256SUMS" SHA256SUMS)

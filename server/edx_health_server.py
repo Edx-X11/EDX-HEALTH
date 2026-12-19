@@ -73,6 +73,7 @@ STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/engine.js": ("engine.js", "text/javascript; charset=utf-8"),
     "/app.css": ("app.css", "text/css; charset=utf-8"),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
@@ -771,6 +772,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_bytes(data, ctype, headers={"Content-Security-Policy":
                             "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
                             "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"})
+            return
+        if path == "/api/events":
+            # every event this hub knows of: the Android app's Full edition trades journals with the hub this way
+            self.send_json({"ok": True, "device": device_id(), "events": read_all()})
             return
         state = load()
         if path == "/api/state":

@@ -1,8 +1,8 @@
 # Journal format
 
-This is the whole data format, version 1. Two programs implement it, the RBIScript app (`src/journal.rbis`,
-`src/cycle.rbis`) and the Python hub (`server/edx_health_server.py`), and a shared test journal
-(`tests/fixtures`) makes sure they give exactly the same state.
+This is the whole data format, version 1. Three programs implement it: the RBIScript app (`src/journal.rbis`,
+`src/cycle.rbis`), the Python hub (`server/edx_health_server.py`) and the JavaScript engine the Android app uses
+(`server/pwa/engine.js`). A shared test journal (`tests/fixtures`) makes sure they give exactly the same state.
 
 ## Files
 

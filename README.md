@@ -100,6 +100,7 @@ Reports export as [EDX Quill](https://quill.etworks.xyz/) documents (`.quill.jso
 | From | How |
 | --- | --- |
 | **Any phone** | The hub's web app: add it to your home screen. Taps are kept on the phone until the hub has them. |
+| **Android** | An [APK in two editions](https://github.com/Edx-X11/EDX-HEALTH/wiki/Android-App): **Full** keeps its own journal on the phone and needs no hub; **Lite** is a companion to the hub |
 | **Apple Watch and iPhone** | A daily Shortcuts automation posting to the hub; your history from Apple Health's `export.xml` |
 | **Garmin, Amazfit, Mi Band and more** | [Gadgetbridge](https://gadgetbridge.org/) database exports, dropped into `~/RBIHealth/inbox` |
 | **Chest straps and watches that broadcast heart rate** | `tools/ble_hr.py`, over Bluetooth LE |
@@ -122,6 +123,7 @@ Widgets for Waybar, Rainmeter, Scriptable and KWGT read one small summary from t
 ```
 src/         the RBIScript app: journal, cycle, imports, EDX Quill export, window, services
 server/      the hub and the phone app it serves
+android/     the Android app: the phone app in an APK, Lite and Full
 tools/       Bluetooth heart rate, Gadgetbridge import, Android step counter
 widgets/     Waybar, Rainmeter, Scriptable, KWGT, Termux:Widget
 bin/         the edx-health launchers          installers/   install.sh, install.ps1
@@ -129,8 +131,8 @@ tests/       RBIScript and Python tests, and the fixtures both must agree on
 wiki/        the guide (also the website)      site/         the website builder
 ```
 
-The journal rules are implemented twice, in RBIScript and in Python, and a shared test journal makes sure both
-give exactly the same state. The format is one page:
+The journal rules are implemented three times (RBIScript, Python, and JavaScript for the Android app), and a shared
+test journal makes sure all three give exactly the same state. The format is one page:
 **[Journal format](https://github.com/Edx-X11/EDX-HEALTH/wiki/Journal-Format)**.
 
 The hub asks other devices for a token and should stay on networks you trust:
@@ -142,12 +144,13 @@ The hub asks other devices for a token and should stay on networks you trust:
 rbis check src/*.rbis tests/*.rbis        # mistakes, without running anything
 rbis test tests/                          # the RBIScript tests
 python3 -m unittest discover -s tests     # the hub and the Python tools
+node tests/test_engine.js                 # the JavaScript engine the Android app uses
 python3 site/build.py --out _site         # the website (pip install markdown)
 ```
 
 CI runs these on Linux, Windows and macOS on every push. Every change to the app on `main` becomes a
 [release](https://github.com/Edx-X11/EDX-HEALTH/releases) with the app as `.tar.gz`, `.zip` and `.rbicrate`, the
-installers and SHA-256 sums; the [website](https://edx-x11.github.io/EDX-HEALTH/) and the
+Android APKs, the installers and SHA-256 sums; the [website](https://edx-x11.github.io/EDX-HEALTH/) and the
 [wiki](https://github.com/Edx-X11/EDX-HEALTH/wiki) update from `wiki/` automatically.
 
 ## Licence
