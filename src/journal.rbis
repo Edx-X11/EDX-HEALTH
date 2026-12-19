@@ -30,7 +30,14 @@ const HR_HISTORY = 24
 
 // ---- where things live ---------------------------------------------------------------------------------------
 
-fn base_dir() => path(env.get("RBIHEALTH_DIR", "~/RBIHealth"))
+// ~/RBIHealth, or RBIHEALTH_DIR. Home is taken from HOME (USERPROFILE on Windows) when it's set, the way the
+// Python hub and the shell tools find it, so all of them always use the same folder.
+fn base_dir() {
+    let chosen = env.get("RBIHEALTH_DIR", "")
+    if chosen != "" { return path(chosen) }
+    let home = env.get(sys.is_windows ? "USERPROFILE" : "HOME", "")
+    return home == "" ? p"~/RBIHealth" : path(home) / "RBIHealth"
+}
 fn sync_dir() => base_dir() / "sync"
 fn inbox_dir() => base_dir() / "inbox"
 fn processed_dir() => base_dir() / "processed"
