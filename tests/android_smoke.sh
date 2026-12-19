@@ -43,11 +43,24 @@ run_edition lite xyz.etworks.edxhealth.lite "No hub yet"
 run_edition full xyz.etworks.edxhealth "Saved on this phone"
 
 # Full: a tap must become an event in this phone's journal
+height="$(adb shell wm size | sed -n 's/.*: [0-9]*x\([0-9]*\).*/\1/p' | tail -1)"
 spot="$(centre_of "+1,000 steps")"
-[ -n "$spot" ] || { echo "Couldn't find the +1,000 steps button." >&2; exit 1; }
+[ -n "$spot" ] || { echo "Couldn't find the +1,000 steps button." >&2; ui | tr '>' '>\n' | grep -o 'text="[^"]\{1,40\}"' | head -40 >&2; exit 1; }
+y="${spot#* }"
+if [ "$y" -gt $((height - 120)) ]; then
+  # the button is under the bottom edge: bring it up to the middle of the screen
+  adb shell input swipe 200 $((height / 2)) 200 $((height / 2 - (y - height / 2))) 600
+  sleep 2
+  spot="$(centre_of "+1,000 steps")"
+fi
+echo "screen height $height, tapping +1,000 steps at $spot"
 # shellcheck disable=SC2086
 adb shell input tap $spot
 sleep 3
+if ! ui | grep -qF "1,000 / 10,000"; then
+  echo "After the tap the screen shows:" >&2
+  ui | tr '>' '>\n' | grep -o 'text="[^"]\{1,60\}"' | head -30 >&2
+fi
 wait_for_text "1,000 / 10,000"
 adb exec-out screencap -p > "$SHOTS/android-full-after-tap.png"
 adb root >/dev/null 2>&1 || true
