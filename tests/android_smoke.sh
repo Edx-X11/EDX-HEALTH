@@ -46,13 +46,16 @@ run_edition full xyz.etworks.edxhealth "Saved on this phone"
 height="$(adb shell wm size | sed -n 's/.*: [0-9]*x\([0-9]*\).*/\1/p' | tail -1)"
 spot="$(centre_of "+1,000 steps")"
 [ -n "$spot" ] || { echo "Couldn't find the +1,000 steps button." >&2; ui | tr '>' '>\n' | grep -o 'text="[^"]\{1,40\}"' | head -40 >&2; exit 1; }
-y="${spot#* }"
-if [ "$y" -gt $((height - 120)) ]; then
-  # the button is under the bottom edge: bring it up to the middle of the screen
-  adb shell input swipe 200 $((height / 2)) 200 $((height / 2 - (y - height / 2))) 600
+# nudge the page until the button is clear of the header and the bottom edge
+for _ in 1 2 3 4 5 6 7 8; do
+  y="${spot#* }"
+  if [ "$y" -gt $((height - 120)) ]; then adb shell input swipe 200 $((height / 2)) 200 $((height / 2 - 140)) 900
+  elif [ "$y" -lt 140 ]; then adb shell input swipe 200 $((height / 2)) 200 $((height / 2 + 140)) 900
+  else break; fi
   sleep 2
   spot="$(centre_of "+1,000 steps")"
-fi
+  [ -n "$spot" ] || { echo "Lost the +1,000 steps button while scrolling." >&2; exit 1; }
+done
 echo "screen height $height, tapping +1,000 steps at $spot"
 # shellcheck disable=SC2086
 adb shell input tap $spot
